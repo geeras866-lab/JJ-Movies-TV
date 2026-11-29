@@ -1438,11 +1438,12 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with HTTP Diagnostic, VideoView Fallback & Resume
+      - name: 4. Setup Native LibVLC Player with HTML Auto-Redirect, VideoView Fallback & Resume
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
 
+          import android.content.Intent;
           import android.content.SharedPreferences;
           import android.graphics.Color;
           import android.graphics.Typeface;
@@ -1482,6 +1483,7 @@ jobs:
               private VLCVideoLayout videoLayout;
               private VideoView fallbackVideoView;
               private boolean usingFallbackVideoView = false;
+              private boolean redirectedToEmbed = false;
 
               private RelativeLayout controlsOverlay, tracksOverlay, resumeOverlay;
               private LinearLayout loadingBox, audioTracksContainer, subtitleTracksContainer;
@@ -1520,7 +1522,7 @@ jobs:
               private final String[] scaleNames = { "Best Fit", "Fill Screen", "Zoom / Crop", "16:9" };
 
               private final Runnable fallbackWatchdog = () -> {
-                  if (!isFinishing() && !isResumeOpen() && !usingFallbackVideoView) {
+                  if (!isFinishing() && !isResumeOpen() && !usingFallbackVideoView && !redirectedToEmbed) {
                       long cur = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
                       long len = mediaPlayer != null ? mediaPlayer.getLength() : 0L;
                       if (cur <= 0L && len <= 0L) {
@@ -1586,6 +1588,27 @@ jobs:
                   } else if (mediaPlayer != null) {
                       mediaPlayer.setTime(Math.max(0L, ms));
                   }
+              }
+
+              private void redirectToEmbedPlayer() {
+                  if (redirectedToEmbed || isFinishing()) return;
+                  redirectedToEmbed = true;
+                  handler.removeCallbacks(fallbackWatchdog);
+                  if (mediaPlayer != null) {
+                      try { mediaPlayer.stop(); } catch (Exception ignored) {}
+                      try { mediaPlayer.detachViews(); } catch (Exception ignored) {}
+                      try { mediaPlayer.release(); } catch (Exception ignored) {}
+                      mediaPlayer = null;
+                  }
+                  if (libVLC != null) {
+                      try { libVLC.release(); } catch (Exception ignored) {}
+                      libVLC = null;
+                  }
+                  Intent intent = new Intent(this, EmbedPlayerActivity.class);
+                  intent.putExtra(EmbedPlayerActivity.EXTRA_EMBED_URL, rawVideoUrl.trim());
+                  intent.putExtra(EmbedPlayerActivity.EXTRA_EMBED_TITLE, movieDisplayTitle);
+                  startActivity(intent);
+                  finish();
               }
 
               private void activateFallbackVideoView(long resumeMs) {
@@ -1747,9 +1770,8 @@ jobs:
                   return "JJ - " + safeMovie + " - " + cleaned;
               }
 
-              private void probeStreamHttpCode() {
+              private void checkContentTypeAndRoute() {
                   new Thread(() -> {
-                      String msg = "";
                       HttpURLConnection conn = null;
                       try {
                           conn = (HttpURLConnection) new URL(rawVideoUrl.trim()).openConnection();
@@ -1759,20 +1781,17 @@ jobs:
                           conn.setRequestProperty("User-Agent", CHROME_UA);
                           conn.setConnectTimeout(5000);
                           conn.setReadTimeout(5000);
-                          int code = conn.getResponseCode();
                           String cType = conn.getContentType();
-                          msg = "HTTP " + code + " | " + (cType != null ? cType : "no-type");
-                      } catch (Exception e) {
-                          msg = "ERR: " + e.getClass().getSimpleName() + " - " + e.getMessage();
+                          if (cType != null && cType.toLowerCase(Locale.US).contains("text/html")) {
+                              runOnUiThread(() -> {
+                                  Toast.makeText(this, "HTML stream → Web Player", Toast.LENGTH_SHORT).show();
+                                  redirectToEmbedPlayer();
+                              });
+                          }
+                      } catch (Exception ignored) {
                       } finally {
                           if (conn != null) conn.disconnect();
                       }
-                      final String finalMsg = msg;
-                      runOnUiThread(() -> {
-                          if (!isFinishing()) {
-                              Toast.makeText(this, finalMsg, Toast.LENGTH_LONG).show();
-                          }
-                      });
                   }).start();
               }
 
@@ -1938,7 +1957,7 @@ jobs:
                   }
                   if (videoLayout != null) videoLayout.setVisibility(View.VISIBLE);
 
-                  probeStreamHttpCode();
+                  checkContentTypeAndRoute();
 
                   int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
                   int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
