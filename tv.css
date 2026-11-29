@@ -1,4 +1,4 @@
-/* JJ Movies TV - Full Netflix TV Experience */
+/* JJ Movies TV - Dolby 5.1 Highlighted TV Experience */
 body.jj-tv-active {
   background: #000000 !important;
   color: #ffffff !important;
@@ -112,14 +112,14 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 26px 0;
+  padding: 22px 0;
   z-index: 40;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   transition: width 0.2s ease;
 }
 
 .jj-tv-brand {
-  margin-bottom: 28px;
+  margin-bottom: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -128,14 +128,14 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 .jj-tv-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
   width: 100%;
   align-items: center;
 }
 
 .jj-tv-nav-item {
-  width: 88px;
-  padding: 10px 6px;
+  width: 90px;
+  padding: 9px 6px;
   background: transparent;
   border: 2px solid transparent;
   border-radius: 12px;
@@ -143,15 +143,15 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
   position: relative;
   transition: all 0.16s ease;
 }
 
 .jj-tv-nav-item svg {
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   fill: currentColor;
 }
 
@@ -161,8 +161,20 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   letter-spacing: 0.3px;
 }
 
+.jj-tv-nav-item.dolby-nav {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
 .jj-tv-nav-item.active {
   color: #ffffff;
+}
+
+.jj-tv-nav-item.dolby-nav.active {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.65);
 }
 
 .jj-tv-nav-item.active::after {
@@ -173,6 +185,11 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   height: 3px;
   border-radius: 3px;
   background: #e50914;
+}
+
+.jj-tv-nav-item.dolby-nav.active::after {
+  background: #00e5ff;
+  box-shadow: 0 0 10px #00e5ff;
 }
 
 .jj-tv-nav-item.tv-focused,
@@ -211,6 +228,11 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+#jjTvHero.dolby-spotlight {
+  border-color: rgba(0, 229, 255, 0.42);
+  box-shadow: 0 12px 34px rgba(0, 229, 255, 0.12);
+}
+
 .jj-hero-bg {
   position: absolute;
   top: 0;
@@ -234,7 +256,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   position: relative;
   z-index: 3;
   height: 100%;
-  max-width: 54%;
+  max-width: 56%;
   padding: 28px 32px;
   display: flex;
   flex-direction: column;
@@ -261,15 +283,16 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 }
 
 .jj-tag-dolby {
-  background: linear-gradient(135deg, #1e293b, #0f172a);
-  border: 1px solid #38bdf8;
-  color: #38bdf8;
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(14, 165, 233, 0.14));
+  border: 1px solid #00e5ff;
+  color: #67e8f9;
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.8px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 4px;
   text-transform: uppercase;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.28);
 }
 
 .jj-tag-meta {
@@ -346,9 +369,9 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 .jj-btn-info-dark.tv-focused,
 .jj-btn-info-dark:focus {
   outline: none;
-  border-color: #e50914;
+  border-color: #00e5ff;
   transform: scale(1.07);
-  box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.45);
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.55);
 }
 
 .jj-hero-dots {
@@ -368,20 +391,68 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 
 .jj-hero-dot.active {
   width: 22px;
-  background: #ffffff;
+  background: #00e5ff;
+  box-shadow: 0 0 8px #00e5ff;
 }
 
-/* ---------- Horizontal Rows & Top 10 ---------- */
+/* ---------- Horizontal Rows, Dolby Theatre Spotlight & Top 10 ---------- */
 .jj-tv-row {
   margin-bottom: 26px;
+}
+
+.jj-tv-row.dolby-theatre-row {
+  padding: 16px 16px 10px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.11), rgba(11, 17, 30, 0.96) 52%, rgba(229, 9, 20, 0.10));
+  border: 1.5px solid rgba(0, 229, 255, 0.38);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7), inset 0 0 24px rgba(0, 229, 255, 0.05);
+}
+
+.jj-tv-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .jj-tv-row-title {
   font-size: 18px;
   font-weight: 800;
   color: #f8fafc;
-  margin: 0 0 12px 4px;
+  margin: 0 0 0 4px;
   letter-spacing: 0.2px;
+}
+
+.jj-tv-row.dolby-theatre-row .jj-tv-row-title {
+  font-size: 20px;
+  font-weight: 900;
+  color: #e0f2fe;
+  text-shadow: 0 0 14px rgba(0, 229, 255, 0.28);
+}
+
+.jj-dolby-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.jj-dolby-pill-badge {
+  background: linear-gradient(135deg, #0284c7, #00e5ff);
+  color: #03111c;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+}
+
+.jj-dolby-count-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: #94a3b8;
 }
 
 .jj-tv-row-track {
@@ -408,10 +479,15 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+.jj-tv-card.dolby-card {
+  border-color: rgba(0, 229, 255, 0.22);
+}
+
 .jj-tv-card.top10-card {
   flex: 0 0 198px;
   padding-left: 38px;
   background: transparent;
+  border-color: transparent;
   overflow: visible;
 }
 
@@ -464,14 +540,15 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   position: absolute;
   top: 7px;
   right: 7px;
-  background: rgba(0, 0, 0, 0.84);
-  border: 1px solid #38bdf8;
-  color: #38bdf8;
+  background: rgba(3, 15, 28, 0.9);
+  border: 1px solid #00e5ff;
+  color: #67e8f9;
   font-size: 8.5px;
   font-weight: 900;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
   letter-spacing: 0.5px;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
   z-index: 4;
 }
 
@@ -490,12 +567,18 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   z-index: 4;
 }
 
+.jj-card-bottom-tag.dolby-tag {
+  background: linear-gradient(90deg, #0284c7, #06b6d4);
+  color: #03111c;
+  font-weight: 900;
+}
+
 .jj-tv-card.tv-focused,
 .jj-tv-card:focus {
   outline: none;
   transform: scale(1.08);
   border-color: #ffffff;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.95), 0 0 0 3px rgba(229, 9, 20, 0.65);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.95), 0 0 0 3px rgba(0, 229, 255, 0.55);
   z-index: 10;
 }
 
@@ -508,7 +591,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 .jj-tv-card.top10-card.tv-focused .jj-top10-poster-box,
 .jj-tv-card.top10-card:focus .jj-top10-poster-box {
   border: 3px solid #ffffff;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.95), 0 0 0 3px rgba(229, 9, 20, 0.65);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.95), 0 0 0 3px rgba(0, 229, 255, 0.55);
 }
 
 /* ---------- Full-Screen Movie / Series Details Overlay ---------- */
@@ -557,6 +640,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 
 .jj-det-title {
@@ -588,16 +672,22 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 }
 
 .jj-det-badge.dolby {
-  border-color: #38bdf8;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
+  border-color: #00e5ff;
+  color: #67e8f9;
+  background: rgba(0, 229, 255, 0.14);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
 }
 
 .jj-det-audio-line {
-  color: #4ade80;
+  color: #94a3b8;
   font-size: 13px;
   font-weight: 700;
   margin-bottom: 12px;
+}
+
+.jj-det-audio-line.dolby {
+  color: #38bdf8;
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
 }
 
 .jj-det-desc {
@@ -643,9 +733,9 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 .jj-det-btn.tv-focused,
 .jj-det-btn:focus {
   outline: none;
-  border-color: #e50914;
+  border-color: #00e5ff;
   transform: scale(1.06);
-  box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.45);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.48);
 }
 
 /* Series Season & Episode Selector in Details */
@@ -730,7 +820,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp) {
 }
 
 .jj-tv-search-bar:focus-within {
-  border-color: #e50914;
+  border-color: #00e5ff;
 }
 
 #jjTvSearchInput {
