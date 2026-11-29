@@ -191,10 +191,24 @@
     return Boolean(m.stream1 || m.stream2 || m.stream_url_1 || m.stream_url_2);
   }
 
+  function isB2Link(rawUrl) {
+    var val = String(rawUrl || "").trim();
+    if (!val) return false;
+    if (/backblazeb2\.com/i.test(val)) return true;
+    if (/^(?:https?:\/\/)?b2[_-][a-zA-Z0-9_-]+\//i.test(val)) return true;
+    if (/\.workers\.dev\//i.test(val)) return true;
+    if (!/^https?:\/\//i.test(val) && !/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(val)) {
+      return /^[a-zA-Z0-9_-]+\/.+$/.test(val) || /\.(mkv|mp4|webm|m3u8|avi|mov|m4v)(\?.*)?$/i.test(val);
+    }
+    return false;
+  }
+
   function isDolbyMovie(m) {
     if (!m) return false;
     var s1 = String(m.stream1 || m.stream_url_1 || "");
     var s2 = String(m.stream2 || m.stream_url_2 || "");
+    if (isB2Link(s1) || isB2Link(s2)) return true;
+
     var blob = [
       m.title,
       m.description,
@@ -204,11 +218,7 @@
       s2
     ].join(" ");
 
-    if (/dolby|atmos|ddp|dd\+|eac3|ac3|5\.1/i.test(blob)) return true;
-    if (/^(?:https?:\/\/)?b2_[a-zA-Z0-9_-]+\//i.test(s1) || /^(?:https?:\/\/)?b2_[a-zA-Z0-9_-]+\//i.test(s2)) return true;
-    if (/\.workers\.dev\//i.test(s1) || /\.workers\.dev\//i.test(s2)) return true;
-    if (!/^https?:\/\//i.test(s1) && /\.(mkv|mp4)$/i.test(s1)) return true;
-    return false;
+    return /dolby|atmos|ddp|dd\+|eac3|ac3|5\.1/i.test(blob);
   }
 
   function getHighResImage(url, preferBackdrop) {
