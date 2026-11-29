@@ -1410,7 +1410,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Auto Dolby 5.1/2.0, Software Fallback & Resume
+      - name: 4. Setup Native LibVLC Player with Auto Dolby 5.1/2.0, Software Fallback & Signature Fix
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1844,12 +1844,7 @@ jobs:
                       }
                   }));
 
-                  String safeUrl = rawVideoUrl.trim()
-                      .replace(" ", "%20")
-                      .replace("(", "%28")
-                      .replace(")", "%29")
-                      .replace("[", "%5B")
-                      .replace("]", "%5D");
+                  String safeUrl = rawVideoUrl.trim().replace(" ", "%20");
 
                   Media media = new Media(libVLC, Uri.parse(safeUrl));
                   media.setHWDecoderEnabled(true, false);
