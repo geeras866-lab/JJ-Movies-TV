@@ -47,7 +47,7 @@
     if (!el) {
       el = document.createElement("div");
       el.id = "jjTvToast";
-      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(13,21,38,0.96);border:1.5px solid #ff2450;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 12px 32px rgba(0,0,0,0.9);pointer-events:none;";
+      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(10,16,30,0.96);border:1.5px solid #00e5ff;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(0,229,255,0.35),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -456,7 +456,7 @@
         }
 
         if (workerFile) {
-          showTvToast("⚡ Loading Dolby / HD Stream...");
+          showTvToast("🔊 Loading Dolby 5.1 Stream...");
           var qp = new URLSearchParams();
           qp.set("file", workerFile);
           if (meta && meta.id) qp.set("id", String(meta.id));
@@ -559,6 +559,10 @@
             '<button type="button" class="jj-tv-nav-item active" data-nav="home">' +
               '<svg viewBox="0 0 24 24"><path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>' +
               '<span>Home</span>' +
+            '</button>' +
+            '<button type="button" class="jj-tv-nav-item dolby-nav" data-nav="dolby">' +
+              '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>' +
+              '<span>Dolby 5.1</span>' +
             '</button>' +
             '<button type="button" class="jj-tv-nav-item" data-nav="series">' +
               '<svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12zM10 8v6l5-3-5-3z"/></svg>' +
@@ -685,6 +689,9 @@
   }
 
   function getFilteredBaseItems() {
+    if (tvCurrentSection === "dolby") {
+      return tvAllItems.filter(function (m) { return m.isDolby; });
+    }
     if (tvCurrentSection === "series") {
       return tvAllItems.filter(function (m) { return m.type === "series"; });
     }
@@ -701,8 +708,17 @@
 
   function renderHeroAndRows(resetInitialFocus) {
     var base = getFilteredBaseItems();
-    var pinned = base.filter(function (m) { return m.pinned; });
-    tvHeroItems = (pinned.length ? pinned : base).slice(0, 5);
+    var dolbyAll = base.filter(function (m) { return m.isDolby; });
+    var pinnedDolby = dolbyAll.filter(function (m) { return m.pinned; });
+    var pinnedAny = base.filter(function (m) { return m.pinned; });
+
+    var heroPool = pinnedDolby.length
+      ? pinnedDolby.concat(dolbyAll.filter(function (m) { return !m.pinned; }))
+      : (dolbyAll.length
+          ? dolbyAll.concat(pinnedAny.filter(function (m) { return !m.isDolby; }))
+          : (pinnedAny.length ? pinnedAny : base));
+
+    tvHeroItems = heroPool.slice(0, 5);
     tvHeroIndex = 0;
 
     renderHeroSlide(0, Boolean(resetInitialFocus));
@@ -744,27 +760,27 @@
       rowsContainer.appendChild(catBar);
     }
 
+    // #1 Main Spotlight: Dolby 5.1 Surround Audio right below Hero
+    if (dolbyAll.length) {
+      rowsContainer.appendChild(buildRowElement("🔊 Dolby 5.1 Surround Theatre", dolbyAll, false, true));
+    }
+
     var top10List = base.slice(0, 10);
     if (top10List.length) {
       var topTitle = tvCurrentSection === "series"
         ? "Top 10 Series in JJ Movies Today"
-        : "Top 10 Movies in JJ Movies Today";
-      rowsContainer.appendChild(buildRowElement(topTitle, top10List, true));
-    }
-
-    var dolbyList = base.filter(function (m) { return m.isDolby; });
-    if (dolbyList.length) {
-      rowsContainer.appendChild(buildRowElement("Dolby 5.1 Surround Audio", dolbyList, false));
+        : (tvCurrentSection === "dolby" ? "Top 10 Dolby 5.1 Picks" : "Top 10 Movies in JJ Movies Today");
+      rowsContainer.appendChild(buildRowElement(topTitle, top10List, true, false));
     }
 
     if (tvCurrentSection === "home") {
       var latestMovies = base.filter(function (m) { return m.type === "movie"; });
       if (latestMovies.length) {
-        rowsContainer.appendChild(buildRowElement("Latest Movies", latestMovies, false));
+        rowsContainer.appendChild(buildRowElement("Latest Movies", latestMovies, false, false));
       }
       var seriesList = base.filter(function (m) { return m.type === "series"; });
       if (seriesList.length) {
-        rowsContainer.appendChild(buildRowElement("Popular Web Series", seriesList, false));
+        rowsContainer.appendChild(buildRowElement("Popular Web Series", seriesList, false, false));
       }
     }
 
@@ -777,7 +793,7 @@
     });
     Object.keys(categoryMap).forEach(function (catName) {
       if (categoryMap[catName].length) {
-        rowsContainer.appendChild(buildRowElement(catName + " Collection", categoryMap[catName], false));
+        rowsContainer.appendChild(buildRowElement(catName + " Collection", categoryMap[catName], false, false));
       }
     });
   }
@@ -786,8 +802,11 @@
     var heroEl = document.getElementById("jjTvHero");
     if (!heroEl || !movie) return;
     heroEl.style.display = "block";
+    heroEl.classList.toggle("dolby-spotlight", Boolean(movie.isDolby));
     var bgUrl = tmdb.backdrop;
-    var descText = tmdb.overview || "Stream in Full HD with instant playback on JJ Movies TV.";
+    var descText = tmdb.overview || (movie.isDolby
+      ? "Experience cinema-grade Dolby 5.1 Surround Audio & crisp HD streaming on JJ Movies TV."
+      : "Stream in Full HD with instant playback on JJ Movies TV.");
     var dotsHtml = tvHeroItems.map(function (_, i) {
       return '<span class="jj-hero-dot' + (i === idx ? " active" : "") + '"></span>';
     }).join("");
@@ -802,7 +821,7 @@
       '<div class="jj-hero-content">' +
         '<div class="jj-hero-brand-tag">' +
           '<span class="jj-tag-red">' + esc(movie.pinLabel || (movie.type === "series" ? "JJ SERIES" : "JJ FILM")) + '</span>' +
-          (movie.isDolby ? '<span class="jj-tag-dolby">DOLBY 5.1</span>' : '') +
+          (movie.isDolby ? '<span class="jj-tag-dolby">🔊 DOLBY 5.1 SURROUND</span>' : '') +
           '<span class="jj-tag-meta">HD</span>' +
           (tmdb.vote ? '<span class="jj-tag-meta" style="color:#facc15;">★ ' + esc(tmdb.vote) + '</span>' : '') +
           (movie.year ? '<span class="jj-tag-meta">' + esc(movie.year) + '</span>' : '') +
@@ -862,14 +881,28 @@
     }
   }
 
-  function buildRowElement(title, items, isTop10) {
+  function buildRowElement(title, items, isTop10, isDolbyRow) {
     var sec = document.createElement("section");
-    sec.className = "jj-tv-row";
+    sec.className = "jj-tv-row" + (isDolbyRow ? " dolby-theatre-row" : "");
+
+    var header = document.createElement("div");
+    header.className = "jj-tv-row-header";
 
     var h2 = document.createElement("h2");
     h2.className = "jj-tv-row-title";
     h2.textContent = title;
-    sec.appendChild(h2);
+    header.appendChild(h2);
+
+    if (isDolbyRow) {
+      var badgeWrap = document.createElement("div");
+      badgeWrap.className = "jj-dolby-row-meta";
+      badgeWrap.innerHTML =
+        '<span class="jj-dolby-pill-badge">5.1 SURROUND</span>' +
+        '<span class="jj-dolby-count-tag">' + items.length + (items.length === 1 ? " title" : " titles") + '</span>';
+      header.appendChild(badgeWrap);
+    }
+
+    sec.appendChild(header);
 
     var track = document.createElement("div");
     track.className = "jj-tv-row-track";
@@ -884,16 +917,18 @@
 
   function buildCardElement(movie, rankNum) {
     var card = document.createElement("div");
-    card.className = "jj-tv-card" + (rankNum > 0 ? " top10-card" : "");
+    card.className = "jj-tv-card" + (rankNum > 0 ? " top10-card" : "") + (movie.isDolby ? " dolby-card" : "");
     card.setAttribute("tabindex", "0");
 
     var posterSrc = getHighResImage(movie.poster, false);
     var innerPoster =
-      (movie.isDolby ? '<span class="jj-card-dolby-pill">DOLBY 5.1</span>' : '') +
+      (movie.isDolby ? '<span class="jj-card-dolby-pill">🔊 DOLBY 5.1</span>' : '') +
       (posterSrc
         ? '<img src="' + esc(posterSrc) + '" alt="' + esc(movie.title) + '" loading="lazy">'
         : '<div class="jj-card-fallback">' + esc(movie.title) + '</div>') +
-      '<span class="jj-card-bottom-tag">' + (rankNum > 0 ? "Recently added" : (movie.type === "series" ? "Series" : "Watch Now")) + '</span>';
+      '<span class="jj-card-bottom-tag' + (movie.isDolby ? " dolby-tag" : "") + '">' +
+        (movie.isDolby ? "5.1 Surround" : (rankNum > 0 ? "Recently added" : (movie.type === "series" ? "Series" : "Watch Now"))) +
+      '</span>';
 
     if (rankNum > 0) {
       card.innerHTML =
@@ -927,7 +962,7 @@
     var descText = tmdb.overview || "Watch in high definition with instant streaming on JJ Movies TV.";
     var isSeriesItem = movie.type === "series";
     var audioLabel = movie.isDolby
-      ? "Dolby 5.1 Surround • Multi Audio"
+      ? "🔊 Dolby 5.1 Surround Audio • Multi-Channel Theatre Stream"
       : "Stereo HD Audio • Direct Stream";
 
     var actionsHtml = "";
@@ -948,6 +983,7 @@
       '<div class="jj-det-body">' +
         '<div class="jj-det-top-brand">' +
           '<span class="jj-tag-red">' + (isSeriesItem ? "JJ SERIES" : "JJ MOVIES") + '</span>' +
+          (movie.isDolby ? '<span class="jj-tag-dolby">🔊 DOLBY 5.1</span>' : '') +
           (movie.category ? '<span class="jj-tag-meta">' + esc(movie.category) + '</span>' : '') +
         '</div>' +
         '<h1 class="jj-det-title">' + esc(movie.title) + '</h1>' +
@@ -959,7 +995,7 @@
           '<span class="jj-det-badge">HD</span>' +
           (movie.isDolby ? '<span class="jj-det-badge dolby">DOLBY 5.1</span>' : '') +
         '</div>' +
-        '<div class="jj-det-audio-line">' + esc(audioLabel) + '</div>' +
+        '<div class="jj-det-audio-line' + (movie.isDolby ? " dolby" : "") + '">' + esc(audioLabel) + '</div>' +
         '<p class="jj-det-desc">' + esc(descText) + '</p>' +
         '<div class="jj-det-actions">' + actionsHtml + '</div>' +
         (isSeriesItem ? '<div id="jjDetSeriesArea"><p style="color:#94a3b8;">Loading episodes...</p></div>' : '') +
@@ -997,7 +1033,7 @@
     }).slice(0, 10);
     var moreBox = document.getElementById("jjDetMoreLike");
     if (moreBox && related.length) {
-      moreBox.appendChild(buildRowElement("More Like This", related, false));
+      moreBox.appendChild(buildRowElement("More Like This", related, false, false));
     }
   }
 
@@ -1115,7 +1151,7 @@
     var q = (inp ? inp.value : "").trim().toLowerCase();
     var matches = tvAllItems.filter(function (m) {
       if (!q) return true;
-      if (q === "dolby" && m.isDolby) return true;
+      if ((q === "dolby" || q === "5.1") && m.isDolby) return true;
       return (m.title || "").toLowerCase().indexOf(q) !== -1 ||
         (m.category || "").toLowerCase().indexOf(q) !== -1 ||
         (m.description || "").toLowerCase().indexOf(q) !== -1;
