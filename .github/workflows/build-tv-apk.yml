@@ -358,6 +358,13 @@ jobs:
                   android:layout_width="match_parent"
                   android:layout_height="match_parent" />
 
+              <VideoView
+                  android:id="@+id/fallback_video_view"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:layout_centerInParent="true"
+                  android:visibility="gone" />
+
               <LinearLayout
                   android:id="@+id/vlc_loading_box"
                   android:layout_width="wrap_content"
@@ -1431,7 +1438,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with HTTP Diagnostic & Auto Fallback
+      - name: 4. Setup Native LibVLC Player with VideoView Fallback & Resume
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1453,13 +1460,12 @@ jobs:
           import android.widget.SeekBar;
           import android.widget.TextView;
           import android.widget.Toast;
+          import android.widget.VideoView;
           import androidx.appcompat.app.AppCompatActivity;
           import org.videolan.libvlc.LibVLC;
           import org.videolan.libvlc.Media;
           import org.videolan.libvlc.MediaPlayer;
           import org.videolan.libvlc.util.VLCVideoLayout;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
           import java.util.ArrayList;
           import java.util.Locale;
 
@@ -1472,6 +1478,9 @@ jobs:
               private LibVLC libVLC;
               private MediaPlayer mediaPlayer;
               private VLCVideoLayout videoLayout;
+              private VideoView fallbackVideoView;
+              private boolean usingFallbackVideoView = false;
+
               private RelativeLayout controlsOverlay, tracksOverlay, resumeOverlay;
               private LinearLayout loadingBox, audioTracksContainer, subtitleTracksContainer;
               private SeekBar seekBar, subtitleSizeSeekBar;
@@ -1486,8 +1495,6 @@ jobs:
 
               private String rawVideoUrl = "";
               private String movieDisplayTitle = "JJ Movies TV";
-              private int lastHttpCode = 0;
-              private boolean usingSoftwareFallback = false;
               private int subtitleSizeIndex = 1;
               private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
               private final String[] subRelValues = { "24", "18", "14", "10" };
@@ -1510,21 +1517,18 @@ jobs:
               };
               private final String[] scaleNames = { "Best Fit", "Fill Screen", "Zoom / Crop", "16:9" };
 
-              private final Runnable playbackWatchdog = () -> {
-                  if (mediaPlayer != null && !isFinishing() && !isResumeOpen() && !usingSoftwareFallback) {
-                      long len = mediaPlayer.getLength();
-                      long cur = mediaPlayer.getTime();
-                      if (len <= 0 && cur <= 0) {
-                          usingSoftwareFallback = true;
-                          loadingBox.setVisibility(View.VISIBLE);
-                          if (tvBufferingText != null) tvBufferingText.setText("SW Decode (HTTP " + lastHttpCode + ")...");
-                          initVlcEngine(pendingResumeMs, true);
+              private final Runnable fallbackWatchdog = () -> {
+                  if (!isFinishing() && !isResumeOpen() && !usingFallbackVideoView) {
+                      long cur = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
+                      long len = mediaPlayer != null ? mediaPlayer.getLength() : 0L;
+                      if (cur <= 0L && len <= 0L) {
+                          activateFallbackVideoView(pendingResumeMs);
                       }
                   }
               };
 
               private final Runnable hideControlsRunnable = () -> {
-                  if (controlsOverlay != null && mediaPlayer != null && mediaPlayer.isPlaying() && !isTracksOpen() && !isResumeOpen()) {
+                  if (controlsOverlay != null && isCurrentlyPlaying() && !isTracksOpen() && !isResumeOpen()) {
                       controlsOverlay.setVisibility(View.GONE);
                       controlsVisible = false;
                       hideSystemUi();
@@ -1534,24 +1538,97 @@ jobs:
               private final Runnable progressUpdater = new Runnable() {
                   @Override
                   public void run() {
-                      if (mediaPlayer != null && !isUserSeeking && !isResumeOpen()) {
-                          long total = mediaPlayer.getLength();
-                          long current = mediaPlayer.getTime();
+                      if (!isUserSeeking && !isResumeOpen()) {
+                          long total = getCurrentDuration();
+                          long current = getCurrentPosition();
                           if (total > 0) {
-                              handler.removeCallbacks(playbackWatchdog);
+                              handler.removeCallbacks(fallbackWatchdog);
                               seekBar.setMax((int) total);
                               seekBar.setProgress((int) Math.max(0, current));
                               tvCurrentTime.setText(formatTime(current));
                               tvTotalTime.setText(formatTime(total));
                               saveCurrentProgress(current, total);
                           }
-                          if (!audioTrackInitialized && mediaPlayer.isPlaying()) {
+                          if (!usingFallbackVideoView && !audioTrackInitialized && mediaPlayer != null && mediaPlayer.isPlaying()) {
                               ensureActiveAudioTrack();
                           }
                       }
                       handler.postDelayed(this, 500);
                   }
               };
+
+              private boolean isCurrentlyPlaying() {
+                  if (usingFallbackVideoView) {
+                      return fallbackVideoView != null && fallbackVideoView.isPlaying();
+                  }
+                  return mediaPlayer != null && mediaPlayer.isPlaying();
+              }
+
+              private long getCurrentPosition() {
+                  if (usingFallbackVideoView) {
+                      return fallbackVideoView != null ? Math.max(0L, fallbackVideoView.getCurrentPosition()) : 0L;
+                  }
+                  return mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
+              }
+
+              private long getCurrentDuration() {
+                  if (usingFallbackVideoView) {
+                      return fallbackVideoView != null ? Math.max(0L, fallbackVideoView.getDuration()) : 0L;
+                  }
+                  return mediaPlayer != null ? Math.max(0L, mediaPlayer.getLength()) : 0L;
+              }
+
+              private void seekToPosition(long ms) {
+                  if (usingFallbackVideoView) {
+                      if (fallbackVideoView != null) fallbackVideoView.seekTo((int) Math.max(0L, ms));
+                  } else if (mediaPlayer != null) {
+                      mediaPlayer.setTime(Math.max(0L, ms));
+                  }
+              }
+
+              private void activateFallbackVideoView(long resumeMs) {
+                  handler.removeCallbacks(fallbackWatchdog);
+                  usingFallbackVideoView = true;
+
+                  if (mediaPlayer != null) {
+                      try { mediaPlayer.stop(); } catch (Exception ignored) {}
+                      try { mediaPlayer.detachViews(); } catch (Exception ignored) {}
+                      try { mediaPlayer.release(); } catch (Exception ignored) {}
+                      mediaPlayer = null;
+                  }
+                  if (libVLC != null) {
+                      try { libVLC.release(); } catch (Exception ignored) {}
+                      libVLC = null;
+                  }
+
+                  if (videoLayout != null) videoLayout.setVisibility(View.GONE);
+                  if (fallbackVideoView == null) {
+                      loadingBox.setVisibility(View.GONE);
+                      Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+
+                  fallbackVideoView.setVisibility(View.VISIBLE);
+                  loadingBox.setVisibility(View.VISIBLE);
+                  if (tvBufferingText != null) tvBufferingText.setText("Loading...");
+
+                  fallbackVideoView.setOnPreparedListener(mp -> {
+                      loadingBox.setVisibility(View.GONE);
+                      btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                      if (resumeMs > 0L) mp.seekTo((int) resumeMs);
+                      mp.start();
+                      scheduleHideControls();
+                  });
+
+                  fallbackVideoView.setOnErrorListener((mp, what, extra) -> {
+                      loadingBox.setVisibility(View.GONE);
+                      Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+                      return true;
+                  });
+
+                  fallbackVideoView.setVideoURI(Uri.parse(rawVideoUrl.trim()));
+                  fallbackVideoView.requestFocus();
+              }
 
               private void saveCurrentProgress(long currentMs, long totalMs) {
                   if (resumePrefs == null || resumeKey.isEmpty() || totalMs <= 0) return;
@@ -1668,45 +1745,6 @@ jobs:
                   return "JJ - " + safeMovie + " - " + cleaned;
               }
 
-              private void checkStreamAndPlay(long resumePosMs) {
-                  loadingBox.setVisibility(View.VISIBLE);
-                  if (tvBufferingText != null) tvBufferingText.setText("Checking stream...");
-                  usingSoftwareFallback = false;
-
-                  new Thread(() -> {
-                      HttpURLConnection conn = null;
-                      int code = -1;
-                      String errMsg = "";
-                      try {
-                          conn = (HttpURLConnection) new URL(rawVideoUrl.trim()).openConnection();
-                          conn.setInstanceFollowRedirects(true);
-                          conn.setRequestMethod("GET");
-                          conn.setRequestProperty("Range", "bytes=0-1");
-                          conn.setRequestProperty("User-Agent", CHROME_UA);
-                          conn.setConnectTimeout(5000);
-                          conn.setReadTimeout(5000);
-                          code = conn.getResponseCode();
-                      } catch (Exception e) {
-                          errMsg = e.getClass().getSimpleName() + ": " + e.getMessage();
-                      } finally {
-                          if (conn != null) conn.disconnect();
-                      }
-
-                      final int finalCode = code;
-                      final String finalErr = errMsg;
-                      runOnUiThread(() -> {
-                          if (isFinishing()) return;
-                          lastHttpCode = finalCode;
-                          if (finalCode < 0) {
-                              Toast.makeText(this, "Net Err: " + finalErr, Toast.LENGTH_LONG).show();
-                          } else if (finalCode >= 400) {
-                              Toast.makeText(this, "Server HTTP " + finalCode + " for " + movieDisplayTitle, Toast.LENGTH_LONG).show();
-                          }
-                          initVlcEngine(resumePosMs, false);
-                      });
-                  }).start();
-              }
-
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -1731,6 +1769,7 @@ jobs:
                   subtitleSizeIndex = Math.max(0, Math.min(3, prefs.getInt("sub_size_idx", 1)));
 
                   videoLayout = findViewById(R.id.vlc_video_layout);
+                  fallbackVideoView = findViewById(R.id.fallback_video_view);
                   controlsOverlay = findViewById(R.id.controls_overlay);
                   tracksOverlay = findViewById(R.id.tracks_overlay);
                   resumeOverlay = findViewById(R.id.resume_overlay);
@@ -1770,7 +1809,7 @@ jobs:
                       resumeOverlay.setVisibility(View.VISIBLE);
                       if (btnResumeContinue != null) btnResumeContinue.requestFocus();
                   } else {
-                      checkStreamAndPlay(0L);
+                      initVlcEngine(0L);
                       scheduleHideControls();
                   }
 
@@ -1779,7 +1818,8 @@ jobs:
                   if (btnResumeContinue != null) {
                       btnResumeContinue.setOnClickListener(v -> {
                           resumeOverlay.setVisibility(View.GONE);
-                          checkStreamAndPlay(pendingResumeMs);
+                          loadingBox.setVisibility(View.VISIBLE);
+                          initVlcEngine(pendingResumeMs);
                           showControls();
                       });
                   }
@@ -1788,7 +1828,8 @@ jobs:
                           resumeOverlay.setVisibility(View.GONE);
                           resumePrefs.edit().remove(resumeKey).apply();
                           pendingResumeMs = 0L;
-                          checkStreamAndPlay(0L);
+                          loadingBox.setVisibility(View.VISIBLE);
+                          initVlcEngine(0L);
                           showControls();
                       });
                   }
@@ -1824,8 +1865,8 @@ jobs:
                               if (idx != subtitleSizeIndex) {
                                   subtitleSizeIndex = idx;
                                   prefs.edit().putInt("sub_size_idx", idx).apply();
-                                  long pos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
-                                  initVlcEngine(pos, usingSoftwareFallback);
+                                  long pos = getCurrentPosition();
+                                  initVlcEngine(pos);
                               }
                           }
                       });
@@ -1836,8 +1877,8 @@ jobs:
                       public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                           if (fromUser) {
                               tvCurrentTime.setText(formatTime(progress));
-                              if (mediaPlayer != null && mediaPlayer.getLength() > 0) {
-                                  mediaPlayer.setTime(progress);
+                              if (getCurrentDuration() > 0) {
+                                  seekToPosition(progress);
                               }
                           }
                       }
@@ -1849,16 +1890,23 @@ jobs:
                       @Override
                       public void onStopTrackingTouch(SeekBar sb) {
                           isUserSeeking = false;
-                          if (mediaPlayer != null && mediaPlayer.getLength() > 0) {
-                              mediaPlayer.setTime(sb.getProgress());
+                          if (getCurrentDuration() > 0) {
+                              seekToPosition(sb.getProgress());
                           }
                           scheduleHideControls();
                       }
                   });
               }
 
-              private void initVlcEngine(long resumePositionMs, boolean forceSoftware) {
-                  handler.removeCallbacks(playbackWatchdog);
+              private void initVlcEngine(long resumePositionMs) {
+                  handler.removeCallbacks(fallbackWatchdog);
+                  usingFallbackVideoView = false;
+                  if (fallbackVideoView != null) {
+                      fallbackVideoView.stopPlayback();
+                      fallbackVideoView.setVisibility(View.GONE);
+                  }
+                  if (videoLayout != null) videoLayout.setVisibility(View.VISIBLE);
+
                   int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
                   int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
                   audioTrackInitialized = false;
@@ -1877,9 +1925,7 @@ jobs:
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--aout=audiotrack");
                   options.add("--audio-time-stretch");
-                  if (forceSoftware) {
-                      options.add("--avcodec-hw=none");
-                  }
+                  options.add("--avcodec-hw=any");
                   options.add("--network-caching=4000");
                   options.add("--file-caching=1500");
                   options.add("--http-reconnect");
@@ -1896,6 +1942,7 @@ jobs:
 
                   mediaPlayer.setEventListener(event -> runOnUiThread(() -> {
                       if (event.type == MediaPlayer.Event.Playing) {
+                          handler.removeCallbacks(fallbackWatchdog);
                           loadingBox.setVisibility(View.GONE);
                           btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
                           ensureActiveAudioTrack();
@@ -1920,21 +1967,12 @@ jobs:
                               }
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
-                          handler.removeCallbacks(playbackWatchdog);
-                          if (!usingSoftwareFallback) {
-                              usingSoftwareFallback = true;
-                              loadingBox.setVisibility(View.VISIBLE);
-                              if (tvBufferingText != null) tvBufferingText.setText("VLC Err → SW Decode...");
-                              initVlcEngine(targetResume, true);
-                          } else {
-                              loadingBox.setVisibility(View.GONE);
-                              Toast.makeText(this, "VLC Error (HTTP " + lastHttpCode + ") — Try Server 2", Toast.LENGTH_LONG).show();
-                          }
+                          activateFallbackVideoView(targetResume);
                       }
                   }));
 
                   Media media = new Media(libVLC, Uri.parse(rawVideoUrl.trim()));
-                  media.setHWDecoderEnabled(!forceSoftware, false);
+                  media.setHWDecoderEnabled(true, false);
                   media.addOption(":network-caching=4000");
                   media.addOption(":http-reconnect");
                   media.addOption(":http-user-agent=" + CHROME_UA);
@@ -1943,9 +1981,7 @@ jobs:
                   media.release();
 
                   mediaPlayer.play();
-                  if (!forceSoftware) {
-                      handler.postDelayed(playbackWatchdog, 6000);
-                  }
+                  handler.postDelayed(fallbackWatchdog, 3500);
               }
 
               private void openTracksPanel() {
@@ -2039,6 +2075,16 @@ jobs:
               }
 
               private void togglePlayPause() {
+                  if (usingFallbackVideoView && fallbackVideoView != null) {
+                      if (fallbackVideoView.isPlaying()) {
+                          fallbackVideoView.pause();
+                          btnPlayPause.setImageResource(R.drawable.ic_vlc_play);
+                      } else {
+                          fallbackVideoView.start();
+                          btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                      }
+                      return;
+                  }
                   if (mediaPlayer == null) return;
                   if (mediaPlayer.isPlaying()) {
                       mediaPlayer.pause();
@@ -2065,15 +2111,14 @@ jobs:
               }
 
               private void performSeekStep(int keyCode, KeyEvent event, int direction) {
-                  if (mediaPlayer == null) return;
                   long stepMs = computeStepMs(keyCode, event);
-                  long curTime = Math.max(0L, mediaPlayer.getTime());
-                  long length = mediaPlayer.getLength();
+                  long curTime = getCurrentPosition();
+                  long length = getCurrentDuration();
                   long target = curTime + (direction * stepMs);
                   if (target < 0L) target = 0L;
                   if (length > 0L && target > length) target = Math.max(0L, length - 2000L);
 
-                  mediaPlayer.setTime(target);
+                  seekToPosition(target);
                   if (length > 0L) {
                       seekBar.setMax((int) length);
                       seekBar.setProgress((int) target);
@@ -2104,53 +2149,51 @@ jobs:
                       return super.onKeyDown(keyCode, event);
                   }
 
-                  if (mediaPlayer != null) {
-                      if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                          togglePlayPause();
-                          showControls();
+                  if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                      togglePlayPause();
+                      showControls();
+                      return true;
+                  }
+                  if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                      if (controlsVisible && getCurrentFocus() == seekBar) {
+                          performSeekStep(keyCode, event, +1);
+                          scheduleHideControls();
                           return true;
                       }
-                      if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                          if (controlsVisible && getCurrentFocus() == seekBar) {
-                              performSeekStep(keyCode, event, +1);
-                              scheduleHideControls();
-                              return true;
-                          }
-                          if (!controlsVisible) {
-                              performSeekStep(keyCode, event, +1);
-                              return true;
-                          }
-                          scheduleHideControls();
+                      if (!controlsVisible) {
+                          performSeekStep(keyCode, event, +1);
+                          return true;
                       }
-                      if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                          if (controlsVisible && getCurrentFocus() == seekBar) {
-                              performSeekStep(keyCode, event, -1);
-                              scheduleHideControls();
-                              return true;
-                          }
-                          if (!controlsVisible) {
-                              performSeekStep(keyCode, event, -1);
-                              return true;
-                          }
+                      scheduleHideControls();
+                  }
+                  if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                      if (controlsVisible && getCurrentFocus() == seekBar) {
+                          performSeekStep(keyCode, event, -1);
                           scheduleHideControls();
+                          return true;
                       }
                       if (!controlsVisible) {
-                          if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                              showControls();
-                              if (btnPlayPause != null) btnPlayPause.requestFocus();
-                              return true;
-                          }
-                          if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
-                              return true;
-                          }
-                      } else {
-                          if (keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
-                              return true;
-                          }
-                          scheduleHideControls();
+                          performSeekStep(keyCode, event, -1);
+                          return true;
                       }
+                      scheduleHideControls();
+                  }
+                  if (!controlsVisible) {
+                      if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                          showControls();
+                          if (btnPlayPause != null) btnPlayPause.requestFocus();
+                          return true;
+                      }
+                      if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
+                          openTracksPanel();
+                          return true;
+                      }
+                  } else {
+                      if (keyCode == KeyEvent.KEYCODE_MENU) {
+                          openTracksPanel();
+                          return true;
+                      }
+                      scheduleHideControls();
                   }
                   return super.onKeyDown(keyCode, event);
               }
@@ -2158,10 +2201,13 @@ jobs:
               @Override
               protected void onStop() {
                   super.onStop();
-                  handler.removeCallbacks(playbackWatchdog);
+                  handler.removeCallbacks(fallbackWatchdog);
+                  saveCurrentProgress(getCurrentPosition(), getCurrentDuration());
+                  if (fallbackVideoView != null) {
+                      try { fallbackVideoView.stopPlayback(); } catch (Exception ignored) {}
+                  }
                   if (mediaPlayer != null) {
-                      saveCurrentProgress(mediaPlayer.getTime(), mediaPlayer.getLength());
-                      mediaPlayer.stop();
+                      try { mediaPlayer.stop(); } catch (Exception ignored) {}
                   }
               }
 
@@ -2170,12 +2216,12 @@ jobs:
                   super.onDestroy();
                   handler.removeCallbacksAndMessages(null);
                   if (mediaPlayer != null) {
-                      mediaPlayer.detachViews();
-                      mediaPlayer.release();
+                      try { mediaPlayer.detachViews(); } catch (Exception ignored) {}
+                      try { mediaPlayer.release(); } catch (Exception ignored) {}
                       mediaPlayer = null;
                   }
                   if (libVLC != null) {
-                      libVLC.release();
+                      try { libVLC.release(); } catch (Exception ignored) {}
                       libVLC = null;
                   }
               }
