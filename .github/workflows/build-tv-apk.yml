@@ -1369,7 +1369,7 @@ jobs:
                           injectLocalTvAssets();
                           view.postDelayed(() -> {
                               if (splashMask != null) splashMask.setVisibility(View.GONE);
-                          }, 350);
+                          }, 450);
                       }
 
                       @Override
