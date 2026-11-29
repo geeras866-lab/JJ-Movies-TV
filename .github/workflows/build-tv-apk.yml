@@ -713,7 +713,7 @@ jobs:
           </RelativeLayout>
           EOF
 
-      - name: 3. Setup MainActivity (Sleek Exit Dialog + APK Updater) & EmbedPlayerActivity
+      - name: 3. Setup MainActivity (Splash Mask + Sleek Exit Dialog + APK Updater) & EmbedPlayerActivity
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/EmbedPlayerActivity.java
           package com.jjmovies.tv;
@@ -993,6 +993,7 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.Button;
+          import android.widget.FrameLayout;
           import android.widget.LinearLayout;
           import android.widget.ProgressBar;
           import android.widget.TextView;
@@ -1009,6 +1010,7 @@ jobs:
           public class MainActivity extends AppCompatActivity {
 
               private WebView webView;
+              private View splashMask;
               private String cachedLogoDataUri = null;
               private Dialog exitDialog = null;
               private boolean isDownloadingUpdate = false;
@@ -1321,9 +1323,24 @@ jobs:
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   hideSystemUi();
 
+                  FrameLayout rootLayout = new FrameLayout(this);
+                  rootLayout.setBackgroundColor(Color.BLACK);
+
                   webView = new WebView(this);
                   webView.setBackgroundColor(Color.BLACK);
-                  setContentView(webView);
+                  rootLayout.addView(webView, new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT
+                  ));
+
+                  splashMask = new View(this);
+                  splashMask.setBackgroundColor(Color.BLACK);
+                  rootLayout.addView(splashMask, new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT
+                  ));
+
+                  setContentView(rootLayout);
 
                   WebSettings s = webView.getSettings();
                   s.setJavaScriptEnabled(true);
@@ -1343,10 +1360,14 @@ jobs:
                       public void onPageFinished(WebView view, String url) {
                           super.onPageFinished(view, url);
                           injectLocalTvAssets();
+                          view.postDelayed(() -> {
+                              if (splashMask != null) splashMask.setVisibility(View.GONE);
+                          }, 350);
                       }
 
                       @Override
                       public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                          if (splashMask != null) splashMask.setVisibility(View.GONE);
                           if (req != null && req.isForMainFrame()) {
                               String offlineHtml = "<html><body style='background:#000;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;text-align:center;'>"
                                   + "<h2 style='color:#e50914;'>No Internet Connection</h2>"
@@ -1410,7 +1431,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Auto URL Probe & Auto Software Fallback
+      - name: 4. Setup Native LibVLC Player with HTTP Diagnostic & Auto Fallback
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1440,7 +1461,6 @@ jobs:
           import java.net.HttpURLConnection;
           import java.net.URL;
           import java.util.ArrayList;
-          import java.util.LinkedHashSet;
           import java.util.Locale;
 
           public class VlcPlayerActivity extends AppCompatActivity {
@@ -1465,9 +1485,9 @@ jobs:
               private long pendingResumeMs = 0L;
 
               private String rawVideoUrl = "";
-              private String activePlayUrl = "";
-              private boolean usingSoftwareFallback = false;
               private String movieDisplayTitle = "JJ Movies TV";
+              private int lastHttpCode = 0;
+              private boolean usingSoftwareFallback = false;
               private int subtitleSizeIndex = 1;
               private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
               private final String[] subRelValues = { "24", "18", "14", "10" };
@@ -1497,7 +1517,7 @@ jobs:
                       if (len <= 0 && cur <= 0) {
                           usingSoftwareFallback = true;
                           loadingBox.setVisibility(View.VISIBLE);
-                          if (tvBufferingText != null) tvBufferingText.setText("Switching decoder...");
+                          if (tvBufferingText != null) tvBufferingText.setText("SW Decode (HTTP " + lastHttpCode + ")...");
                           initVlcEngine(pendingResumeMs, true);
                       }
                   }
@@ -1648,52 +1668,41 @@ jobs:
                   return "JJ - " + safeMovie + " - " + cleaned;
               }
 
-              private int probeStreamUrl(String testUrl) {
-                  HttpURLConnection conn = null;
-                  try {
-                      conn = (HttpURLConnection) new URL(testUrl).openConnection();
-                      conn.setInstanceFollowRedirects(true);
-                      conn.setRequestMethod("GET");
-                      conn.setRequestProperty("Range", "bytes=0-1");
-                      conn.setRequestProperty("User-Agent", CHROME_UA);
-                      conn.setConnectTimeout(4000);
-                      conn.setReadTimeout(4000);
-                      return conn.getResponseCode();
-                  } catch (Exception e) {
-                      return -1;
-                  } finally {
-                      if (conn != null) conn.disconnect();
-                  }
-              }
-
-              private void resolveUrlAndPlay(long resumePosMs) {
+              private void checkStreamAndPlay(long resumePosMs) {
                   loadingBox.setVisibility(View.VISIBLE);
-                  if (tvBufferingText != null) tvBufferingText.setText("Connecting...");
+                  if (tvBufferingText != null) tvBufferingText.setText("Checking stream...");
                   usingSoftwareFallback = false;
 
                   new Thread(() -> {
-                      String base = rawVideoUrl.trim().replace(" ", "%20");
-                      LinkedHashSet<String> candidates = new LinkedHashSet<>();
-                      candidates.add(base);
-                      candidates.add(base.replace("+", "%2B"));
-                      candidates.add(base.replace("(", "%28").replace(")", "%29"));
-                      candidates.add(base.replace("+", "%2B").replace("(", "%28").replace(")", "%29"));
-
-                      String chosen = base;
-                      for (String cand : candidates) {
-                          int code = probeStreamUrl(cand);
-                          if (code >= 200 && code < 400) {
-                              chosen = cand;
-                              break;
-                          }
+                      HttpURLConnection conn = null;
+                      int code = -1;
+                      String errMsg = "";
+                      try {
+                          conn = (HttpURLConnection) new URL(rawVideoUrl.trim()).openConnection();
+                          conn.setInstanceFollowRedirects(true);
+                          conn.setRequestMethod("GET");
+                          conn.setRequestProperty("Range", "bytes=0-1");
+                          conn.setRequestProperty("User-Agent", CHROME_UA);
+                          conn.setConnectTimeout(5000);
+                          conn.setReadTimeout(5000);
+                          code = conn.getResponseCode();
+                      } catch (Exception e) {
+                          errMsg = e.getClass().getSimpleName() + ": " + e.getMessage();
+                      } finally {
+                          if (conn != null) conn.disconnect();
                       }
 
-                      final String finalUrl = chosen;
+                      final int finalCode = code;
+                      final String finalErr = errMsg;
                       runOnUiThread(() -> {
-                          if (!isFinishing()) {
-                              activePlayUrl = finalUrl;
-                              initVlcEngine(resumePosMs, false);
+                          if (isFinishing()) return;
+                          lastHttpCode = finalCode;
+                          if (finalCode < 0) {
+                              Toast.makeText(this, "Net Err: " + finalErr, Toast.LENGTH_LONG).show();
+                          } else if (finalCode >= 400) {
+                              Toast.makeText(this, "Server HTTP " + finalCode + " for " + movieDisplayTitle, Toast.LENGTH_LONG).show();
                           }
+                          initVlcEngine(resumePosMs, false);
                       });
                   }).start();
               }
@@ -1761,7 +1770,7 @@ jobs:
                       resumeOverlay.setVisibility(View.VISIBLE);
                       if (btnResumeContinue != null) btnResumeContinue.requestFocus();
                   } else {
-                      resolveUrlAndPlay(0L);
+                      checkStreamAndPlay(0L);
                       scheduleHideControls();
                   }
 
@@ -1770,7 +1779,7 @@ jobs:
                   if (btnResumeContinue != null) {
                       btnResumeContinue.setOnClickListener(v -> {
                           resumeOverlay.setVisibility(View.GONE);
-                          resolveUrlAndPlay(pendingResumeMs);
+                          checkStreamAndPlay(pendingResumeMs);
                           showControls();
                       });
                   }
@@ -1779,7 +1788,7 @@ jobs:
                           resumeOverlay.setVisibility(View.GONE);
                           resumePrefs.edit().remove(resumeKey).apply();
                           pendingResumeMs = 0L;
-                          resolveUrlAndPlay(0L);
+                          checkStreamAndPlay(0L);
                           showControls();
                       });
                   }
@@ -1915,25 +1924,17 @@ jobs:
                           if (!usingSoftwareFallback) {
                               usingSoftwareFallback = true;
                               loadingBox.setVisibility(View.VISIBLE);
-                              if (tvBufferingText != null) tvBufferingText.setText("Switching decoder...");
+                              if (tvBufferingText != null) tvBufferingText.setText("VLC Err → SW Decode...");
                               initVlcEngine(targetResume, true);
                           } else {
                               loadingBox.setVisibility(View.GONE);
-                              Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+                              Toast.makeText(this, "VLC Error (HTTP " + lastHttpCode + ") — Try Server 2", Toast.LENGTH_LONG).show();
                           }
                       }
                   }));
 
-                  String playUrl = (activePlayUrl != null && !activePlayUrl.isEmpty())
-                      ? activePlayUrl
-                      : rawVideoUrl.trim().replace(" ", "%20");
-
-                  Media media = new Media(libVLC, Uri.parse(playUrl));
-                  if (forceSoftware) {
-                      media.setHWDecoderEnabled(false, false);
-                  } else {
-                      media.setHWDecoderEnabled(true, false);
-                  }
+                  Media media = new Media(libVLC, Uri.parse(rawVideoUrl.trim()));
+                  media.setHWDecoderEnabled(!forceSoftware, false);
                   media.addOption(":network-caching=4000");
                   media.addOption(":http-reconnect");
                   media.addOption(":http-user-agent=" + CHROME_UA);
@@ -1943,7 +1944,7 @@ jobs:
 
                   mediaPlayer.play();
                   if (!forceSoftware) {
-                      handler.postDelayed(playbackWatchdog, 5500);
+                      handler.postDelayed(playbackWatchdog, 6000);
                   }
               }
 
