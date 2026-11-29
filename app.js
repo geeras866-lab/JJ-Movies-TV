@@ -330,6 +330,21 @@ function isB2FileStream(rawUrl) {
   return false;
 }
 
+function hasDolby51Audio(movie) {
+  if (!movie) return false;
+  if (isB2FileStream(movie.stream1) || isB2FileStream(movie.stream2)) return true;
+  var blob = [
+    movie.title,
+    movie.category,
+    movie.genre,
+    movie.description,
+    movie.pinLabel,
+    movie.stream1,
+    movie.stream2
+  ].join(" ").toLowerCase();
+  return /\b5\.1\b|dolby\s*5\.1|ddp5\.1|ac3/i.test(blob);
+}
+
 function extractPixeldrainId(rawUrl) {
   var val = String(rawUrl || "").trim();
   if (!val) return "";
@@ -714,6 +729,47 @@ function createExtraSections() {
     style.id = "jjExtraStyles";
     style.textContent = `
       .jj-feature-section { max-width:1200px; margin:14px auto 8px; padding:0 12px; }
+      .jj-tv-dolby-section {
+        max-width: 1200px;
+        margin: 16px auto 18px;
+        padding: 14px 14px 16px;
+        background: linear-gradient(135deg, rgba(255, 36, 80, 0.14), rgba(13, 21, 38, 0.96) 55%, rgba(0, 229, 255, 0.10));
+        border: 1.5px solid rgba(255, 36, 80, 0.45);
+        border-radius: 14px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      }
+      .jj-tv-dolby-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .jj-tv-dolby-title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 900;
+        color: #ffffff;
+        letter-spacing: 0.6px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .jj-tv-dolby-pill {
+        background: linear-gradient(135deg, #ff2450, #ff6b00);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 900;
+        letter-spacing: 0.9px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        text-transform: uppercase;
+      }
+      .jj-tv-dolby-count {
+        font-size: 12px;
+        font-weight: 700;
+        color: #cbd5e1;
+      }
       .jj-alert-ticker-container {
         background: #0d1526;
         border: 1px solid rgba(255, 36, 80, 0.15);
@@ -803,12 +859,55 @@ function createExtraSections() {
   ensureInAppPlayerModal();
 }
 
+// ---------- TV-Only Dolby 5.1 Theatre Section ----------
+function renderTvDolby51Section() {
+  var existing = document.getElementById("jjTvDolby51Section");
+  if (!isTvAppMode()) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  var dolbyMovies = movies.filter(function (m) {
+    return hasWatchOnlineOption(m) && hasDolby51Audio(m);
+  });
+
+  if (!dolbyMovies.length) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  var anchor = document.getElementById("jjUpdatesSection") || document.getElementById("collection");
+  if (!anchor || !anchor.parentNode) return;
+
+  if (!existing) {
+    existing = document.createElement("section");
+    existing.id = "jjTvDolby51Section";
+    existing.className = "jj-tv-dolby-section";
+    anchor.parentNode.insertBefore(existing, anchor.nextSibling);
+  }
+
+  existing.innerHTML =
+    '<div class="jj-tv-dolby-header">' +
+      '<h2 class="jj-tv-dolby-title">🔊 DOLBY 5.1 THEATRE <span class="jj-tv-dolby-pill">5.1 SURROUND</span></h2>' +
+      '<span class="jj-tv-dolby-count">' + dolbyMovies.length + (dolbyMovies.length === 1 ? " title" : " titles") + '</span>' +
+    '</div>' +
+    '<div id="jjTvDolby51Grid" class="movie-grid"></div>';
+
+  var grid = document.getElementById("jjTvDolby51Grid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  dolbyMovies.forEach(function (movie) {
+    grid.appendChild(createMovieCard(movie));
+  });
+}
+
 // ---------- Netflix-Style Spatial Remote Navigation (TV Mode) ----------
 function getTvFocusableElements() {
   var selectors = [
     "#bannerCarousel .banner-slide.active a, #bannerCarousel .banner-slide.active button",
     "#searchInput, #genreFilter, #yearFilter, #clearSearchBtn",
     "#searchResultsSection:not([style*='display: none']) .movie-card .details-button",
+    "#mainContentWrapper:not([style*='display: none']) #jjTvDolby51Grid .movie-card .details-button",
     "#mainContentWrapper:not([style*='display: none']) #movieGrid .movie-card .details-button",
     "#movieModal:not([hidden]) button, #movieModal:not([hidden]) a"
   ];
@@ -828,6 +927,7 @@ function getTvFocusableElements() {
 function focusFirstCardInActiveGrid() {
   if (!isTvAppMode()) return;
   var target = document.querySelector("#searchResultsSection:not([style*='display: none']) .movie-card .details-button") ||
+    document.querySelector("#jjTvDolby51Grid .movie-card .details-button") ||
     document.querySelector("#movieGrid .movie-card .details-button") ||
     document.querySelector("#bannerCarousel .banner-slide.active .btn-banner-primary");
   if (target) {
@@ -1072,6 +1172,7 @@ function applyMoviesData(data) {
 
   setupYears();
   renderMovies();
+  renderTvDolby51Section();
   renderShowcaseCarousel();
   focusFirstCardInActiveGrid();
 
@@ -1323,6 +1424,7 @@ function handleLiveSearch() {
     resultsSection.style.display = "none";
     mainWrapper.style.display = "block";
     renderMovies();
+    renderTvDolby51Section();
     return;
   }
 
@@ -1446,8 +1548,8 @@ async function showMovieDetails(movieId) {
   var modalPosterSrc = getAdaptivePosterUrl(movie.poster);
   var seriesMode = isSeries(movie);
   var hasStream = Boolean(movie.stream1 || movie.stream2);
-  var isB2Linked = Boolean(isB2FileStream(movie.stream1) || isB2FileStream(movie.stream2));
-  var watchSubText = isB2Linked
+  var isDolby51 = hasDolby51Audio(movie);
+  var watchSubText = isDolby51
     ? "⚡ Direct Streaming • Dolby 5.1 Audio"
     : "⚡ Direct Streaming • No Download Required";
 
