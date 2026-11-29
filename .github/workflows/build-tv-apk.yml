@@ -1410,7 +1410,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Auto Dolby 5.1/2.0, Software Fallback & Signature Fix
+      - name: 4. Setup Native LibVLC Player with Auto URL Probe & Auto Software Fallback
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1437,13 +1437,17 @@ jobs:
           import org.videolan.libvlc.Media;
           import org.videolan.libvlc.MediaPlayer;
           import org.videolan.libvlc.util.VLCVideoLayout;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
           import java.util.ArrayList;
+          import java.util.LinkedHashSet;
           import java.util.Locale;
 
           public class VlcPlayerActivity extends AppCompatActivity {
 
               public static final String EXTRA_VIDEO_URL = "video_url";
               public static final String EXTRA_VIDEO_TITLE = "video_title";
+              private static final String CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
               private LibVLC libVLC;
               private MediaPlayer mediaPlayer;
@@ -1461,6 +1465,8 @@ jobs:
               private long pendingResumeMs = 0L;
 
               private String rawVideoUrl = "";
+              private String activePlayUrl = "";
+              private boolean usingSoftwareFallback = false;
               private String movieDisplayTitle = "JJ Movies TV";
               private int subtitleSizeIndex = 1;
               private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
@@ -1484,6 +1490,19 @@ jobs:
               };
               private final String[] scaleNames = { "Best Fit", "Fill Screen", "Zoom / Crop", "16:9" };
 
+              private final Runnable playbackWatchdog = () -> {
+                  if (mediaPlayer != null && !isFinishing() && !isResumeOpen() && !usingSoftwareFallback) {
+                      long len = mediaPlayer.getLength();
+                      long cur = mediaPlayer.getTime();
+                      if (len <= 0 && cur <= 0) {
+                          usingSoftwareFallback = true;
+                          loadingBox.setVisibility(View.VISIBLE);
+                          if (tvBufferingText != null) tvBufferingText.setText("Switching decoder...");
+                          initVlcEngine(pendingResumeMs, true);
+                      }
+                  }
+              };
+
               private final Runnable hideControlsRunnable = () -> {
                   if (controlsOverlay != null && mediaPlayer != null && mediaPlayer.isPlaying() && !isTracksOpen() && !isResumeOpen()) {
                       controlsOverlay.setVisibility(View.GONE);
@@ -1499,6 +1518,7 @@ jobs:
                           long total = mediaPlayer.getLength();
                           long current = mediaPlayer.getTime();
                           if (total > 0) {
+                              handler.removeCallbacks(playbackWatchdog);
                               seekBar.setMax((int) total);
                               seekBar.setProgress((int) Math.max(0, current));
                               tvCurrentTime.setText(formatTime(current));
@@ -1628,6 +1648,56 @@ jobs:
                   return "JJ - " + safeMovie + " - " + cleaned;
               }
 
+              private int probeStreamUrl(String testUrl) {
+                  HttpURLConnection conn = null;
+                  try {
+                      conn = (HttpURLConnection) new URL(testUrl).openConnection();
+                      conn.setInstanceFollowRedirects(true);
+                      conn.setRequestMethod("GET");
+                      conn.setRequestProperty("Range", "bytes=0-1");
+                      conn.setRequestProperty("User-Agent", CHROME_UA);
+                      conn.setConnectTimeout(4000);
+                      conn.setReadTimeout(4000);
+                      return conn.getResponseCode();
+                  } catch (Exception e) {
+                      return -1;
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                  }
+              }
+
+              private void resolveUrlAndPlay(long resumePosMs) {
+                  loadingBox.setVisibility(View.VISIBLE);
+                  if (tvBufferingText != null) tvBufferingText.setText("Connecting...");
+                  usingSoftwareFallback = false;
+
+                  new Thread(() -> {
+                      String base = rawVideoUrl.trim().replace(" ", "%20");
+                      LinkedHashSet<String> candidates = new LinkedHashSet<>();
+                      candidates.add(base);
+                      candidates.add(base.replace("+", "%2B"));
+                      candidates.add(base.replace("(", "%28").replace(")", "%29"));
+                      candidates.add(base.replace("+", "%2B").replace("(", "%28").replace(")", "%29"));
+
+                      String chosen = base;
+                      for (String cand : candidates) {
+                          int code = probeStreamUrl(cand);
+                          if (code >= 200 && code < 400) {
+                              chosen = cand;
+                              break;
+                          }
+                      }
+
+                      final String finalUrl = chosen;
+                      runOnUiThread(() -> {
+                          if (!isFinishing()) {
+                              activePlayUrl = finalUrl;
+                              initVlcEngine(resumePosMs, false);
+                          }
+                      });
+                  }).start();
+              }
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -1691,7 +1761,7 @@ jobs:
                       resumeOverlay.setVisibility(View.VISIBLE);
                       if (btnResumeContinue != null) btnResumeContinue.requestFocus();
                   } else {
-                      initVlcEngine(0L);
+                      resolveUrlAndPlay(0L);
                       scheduleHideControls();
                   }
 
@@ -1700,8 +1770,7 @@ jobs:
                   if (btnResumeContinue != null) {
                       btnResumeContinue.setOnClickListener(v -> {
                           resumeOverlay.setVisibility(View.GONE);
-                          loadingBox.setVisibility(View.VISIBLE);
-                          initVlcEngine(pendingResumeMs);
+                          resolveUrlAndPlay(pendingResumeMs);
                           showControls();
                       });
                   }
@@ -1709,8 +1778,8 @@ jobs:
                       btnResumeRestart.setOnClickListener(v -> {
                           resumeOverlay.setVisibility(View.GONE);
                           resumePrefs.edit().remove(resumeKey).apply();
-                          loadingBox.setVisibility(View.VISIBLE);
-                          initVlcEngine(0L);
+                          pendingResumeMs = 0L;
+                          resolveUrlAndPlay(0L);
                           showControls();
                       });
                   }
@@ -1747,7 +1816,7 @@ jobs:
                                   subtitleSizeIndex = idx;
                                   prefs.edit().putInt("sub_size_idx", idx).apply();
                                   long pos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
-                                  initVlcEngine(pos);
+                                  initVlcEngine(pos, usingSoftwareFallback);
                               }
                           }
                       });
@@ -1779,7 +1848,8 @@ jobs:
                   });
               }
 
-              private void initVlcEngine(long resumePositionMs) {
+              private void initVlcEngine(long resumePositionMs, boolean forceSoftware) {
+                  handler.removeCallbacks(playbackWatchdog);
                   int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
                   int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
                   audioTrackInitialized = false;
@@ -1798,11 +1868,13 @@ jobs:
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--aout=audiotrack");
                   options.add("--audio-time-stretch");
-                  options.add("--avcodec-hw=any");
+                  if (forceSoftware) {
+                      options.add("--avcodec-hw=none");
+                  }
                   options.add("--network-caching=4000");
                   options.add("--file-caching=1500");
                   options.add("--http-reconnect");
-                  options.add("--http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+                  options.add("--http-user-agent=" + CHROME_UA);
                   options.add("--freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
 
                   libVLC = new LibVLC(this, options);
@@ -1839,23 +1911,40 @@ jobs:
                               }
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
-                          loadingBox.setVisibility(View.GONE);
-                          Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+                          handler.removeCallbacks(playbackWatchdog);
+                          if (!usingSoftwareFallback) {
+                              usingSoftwareFallback = true;
+                              loadingBox.setVisibility(View.VISIBLE);
+                              if (tvBufferingText != null) tvBufferingText.setText("Switching decoder...");
+                              initVlcEngine(targetResume, true);
+                          } else {
+                              loadingBox.setVisibility(View.GONE);
+                              Toast.makeText(this, "Playback error. Try another server.", Toast.LENGTH_LONG).show();
+                          }
                       }
                   }));
 
-                  String safeUrl = rawVideoUrl.trim().replace(" ", "%20");
+                  String playUrl = (activePlayUrl != null && !activePlayUrl.isEmpty())
+                      ? activePlayUrl
+                      : rawVideoUrl.trim().replace(" ", "%20");
 
-                  Media media = new Media(libVLC, Uri.parse(safeUrl));
-                  media.setHWDecoderEnabled(true, false);
+                  Media media = new Media(libVLC, Uri.parse(playUrl));
+                  if (forceSoftware) {
+                      media.setHWDecoderEnabled(false, false);
+                  } else {
+                      media.setHWDecoderEnabled(true, false);
+                  }
                   media.addOption(":network-caching=4000");
                   media.addOption(":http-reconnect");
-                  media.addOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+                  media.addOption(":http-user-agent=" + CHROME_UA);
                   media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
                   mediaPlayer.setMedia(media);
                   media.release();
 
                   mediaPlayer.play();
+                  if (!forceSoftware) {
+                      handler.postDelayed(playbackWatchdog, 5500);
+                  }
               }
 
               private void openTracksPanel() {
@@ -2068,6 +2157,7 @@ jobs:
               @Override
               protected void onStop() {
                   super.onStop();
+                  handler.removeCallbacks(playbackWatchdog);
                   if (mediaPlayer != null) {
                       saveCurrentProgress(mediaPlayer.getTime(), mediaPlayer.getLength());
                       mediaPlayer.stop();
