@@ -32,6 +32,11 @@ public class MainActivity extends Activity {
                 startActivity(intent);
             });
         }
+
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> finish());
+        }
     }
 
     @Override
@@ -70,16 +75,17 @@ public class MainActivity extends Activity {
 
     private void injectTvNavigation() {
         String js = "(function(){"
-            + "if(window.jjTvInit) return; window.jjTvInit = true;"
+            + "if(window.__jjTvInit) return; window.__jjTvInit = true;"
             + "const style = document.createElement('style');"
-            + "style.innerHTML = "
-            + "  *:focus, .tv-focus { outline: 3px solid #00f0ff !important; box-shadow: 0 0 18px #00f0ff !important; transform: scale(1.04); transition: transform 0.15s ease; z-index: 9999; }"
+            + "style.innerHTML = `"
+            + "  *:focus, .tv-focus { outline: 3px solid #ffffff !important; box-shadow: 0 0 0 4px rgba(229,9,20,0.8), 0 10px 24px rgba(0,0,0,0.85) !important; transform: scale(1.04); transition: transform 0.14s ease; z-index: 9999; }"
             + "  body { cursor: none; }"
-            + ";"
+            + "`;"
             + "document.head.appendChild(style);"
+            + "if(window.__JJ_TV_UI_LOADED) return;"
             + "function hookVideos(){"
             + "  document.querySelectorAll('video').forEach(v => {"
-            + "    if(v.vlcHooked) return; v.vlcHooked = true;"
+            + "    if(v.__vlcHooked) return; v.__vlcHooked = true;"
             + "    v.addEventListener('play', () => {"
             + "      const src = v.currentSrc || v.src;"
             + "      if(src && window.AndroidVlc){ v.pause(); window.AndroidVlc.playVideo(src, document.title || 'JJ Movies'); }"
@@ -94,41 +100,23 @@ public class MainActivity extends Activity {
             + "}"
             + "makeFocusable();"
             + "new MutationObserver(makeFocusable).observe(document.body, {childList:true, subtree:true});"
-            + "document.addEventListener('keydown', function(e){"
-            + "  const focusables = Array.from(document.querySelectorAll('[tabindex=\"0\"], a, button, input')).filter(el => el.offsetParent !== null);"
-            + "  if(!focusables.length) return;"
-            + "  let curr = document.activeElement;"
-            + "  if(!focusables.includes(curr)){ focusables[0].focus(); return; }"
-            + "  const rect = curr.getBoundingClientRect();"
-            + "  let best = null, bestDist = Infinity;"
-            + "  const dir = e.key;"
-            + "  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(dir)){"
-            + "    e.preventDefault();"
-            + "    focusables.forEach(el => {"
-            + "      if(el === curr) return;"
-            + "      const r = el.getBoundingClientRect();"
-            + "      const dx = (r.left + r.width/2) - (rect.left + rect.width/2);"
-            + "      const dy = (r.top + r.height/2) - (rect.top + rect.height/2);"
-            + "      if(dir==='ArrowRight' && dx <= 10) return;"
-            + "      if(dir==='ArrowLeft' && dx >= -10) return;"
-            + "      if(dir==='ArrowDown' && dy <= 10) return;"
-            + "      if(dir==='ArrowUp' && dy >= -10) return;"
-            + "      const dist = (dir==='ArrowLeft'||dir==='ArrowRight') ? Math.abs(dx) + Math.abs(dy)*3 : Math.abs(dy) + Math.abs(dx)*3;"
-            + "      if(dist < bestDist){ bestDist = dist; best = el; }"
-            + "    });"
-            + "    if(best){ best.focus(); best.scrollIntoView({behavior:'smooth', block:'center', inline:'center'}); }"
-            + "  } else if(dir === 'Enter'){"
-            + "    curr.click();"
-            + "  }"
-            + "});"
             + "})();";
         webView.evaluateJavascript(js, null);
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
-            webView.goBack();
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            webView.evaluateJavascript("(function(){ return typeof window.handleTvBack === 'function' ? window.handleTvBack() : 'none'; })()", result -> {
+                if ("\"handled\"".equals(result)) {
+                    return;
+                }
+                if (webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    finish();
+                }
+            });
             return true;
         }
         return super.onKeyDown(keyCode, event);
