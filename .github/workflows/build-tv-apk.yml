@@ -2038,53 +2038,51 @@ jobs:
                       return super.onKeyDown(keyCode, event);
                   }
 
-                  if (mediaPlayer != null) {
-                      if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                          togglePlayPause();
-                          showControls();
+                  if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                      togglePlayPause();
+                      showControls();
+                      return true;
+                  }
+                  if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                      if (controlsVisible && getCurrentFocus() == seekBar) {
+                          performSeekStep(keyCode, event, +1);
+                          scheduleHideControls();
                           return true;
                       }
-                      if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                          if (controlsVisible && getCurrentFocus() == seekBar) {
-                              performSeekStep(keyCode, event, +1);
-                              scheduleHideControls();
-                              return true;
-                          }
-                          if (!controlsVisible) {
-                              performSeekStep(keyCode, event, +1);
-                              return true;
-                          }
-                          scheduleHideControls();
+                      if (!controlsVisible) {
+                          performSeekStep(keyCode, event, +1);
+                          return true;
                       }
-                      if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                          if (controlsVisible && getCurrentFocus() == seekBar) {
-                              performSeekStep(keyCode, event, -1);
-                              scheduleHideControls();
-                              return true;
-                          }
-                          if (!controlsVisible) {
-                              performSeekStep(keyCode, event, -1);
-                              return true;
-                          }
+                      scheduleHideControls();
+                  }
+                  if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                      if (controlsVisible && getCurrentFocus() == seekBar) {
+                          performSeekStep(keyCode, event, -1);
                           scheduleHideControls();
+                          return true;
                       }
                       if (!controlsVisible) {
-                          if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                              showControls();
-                              if (btnPlayPause != null) btnPlayPause.requestFocus();
-                              return true;
-                          }
-                          if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
-                              return true;
-                          }
-                      } else {
-                          if (keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
-                              return true;
-                          }
-                          scheduleHideControls();
+                          performSeekStep(keyCode, event, -1);
+                          return true;
                       }
+                      scheduleHideControls();
+                  }
+                  if (!controlsVisible) {
+                      if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                          showControls();
+                          if (btnPlayPause != null) btnPlayPause.requestFocus();
+                          return true;
+                      }
+                      if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
+                          openTracksPanel();
+                          return true;
+                      }
+                  } else {
+                      if (keyCode == KeyEvent.KEYCODE_MENU) {
+                          openTracksPanel();
+                          return true;
+                      }
+                      scheduleHideControls();
                   }
                   return super.onKeyDown(keyCode, event);
               }
