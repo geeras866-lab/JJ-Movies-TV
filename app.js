@@ -250,14 +250,20 @@ async function fetchFromApi(type, params) {
   return res.json();
 }
 
-async function fetchSignedUrlByFileName(fileName, meta) {
-  var cleanFile = String(fileName || "").trim().replace(/^\/+/, "");
-  if (!cleanFile) throw new Error("Missing file name");
+async function fetchSignedStreamUrl(streamRef, meta) {
+  var cleanRef = String(streamRef || "").trim().replace(/^\/+/, "");
+  if (!cleanRef) throw new Error("Missing stream reference");
 
   var queryParams = new URLSearchParams();
-  queryParams.set("file", cleanFile);
-  if (meta && meta.id) queryParams.set("id", String(meta.id));
-  if (meta && meta.episodeId) queryParams.set("episode_id", String(meta.episodeId));
+  if (meta && meta.episodeId) {
+    queryParams.set("episode_id", String(meta.episodeId));
+    if (meta.server) queryParams.set("server", String(meta.server));
+  } else if (meta && meta.id) {
+    queryParams.set("id", String(meta.id));
+    if (meta.server) queryParams.set("server", String(meta.server));
+  } else if (cleanRef !== "stream/hd") {
+    queryParams.set("file", cleanRef);
+  }
 
   var res = await fetch(API_BASE + "/get-token?" + queryParams.toString(), {
     method: "GET",
@@ -270,77 +276,38 @@ async function fetchSignedUrlByFileName(fileName, meta) {
   return String(data.url).trim();
 }
 
-// ---------- Pixeldrain + Filemoon + B2 Worker Helpers ----------
+// ---------- Stream & Player Helpers ----------
 function isDirectVideoFile(url) {
   if (!url) return false;
   return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(url);
 }
 
-function isPlainOrB2FileName(val) {
+function isPrivateStreamRef(val) {
   var s = String(val || "").trim().replace(/^\/+/, "");
-  if (!s || /^https?:\/\//i.test(s)) return false;
+  if (!s) return false;
+  if (s === "stream/hd") return true;
+  if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(s)) return true;
+  if (/^https?:\/\//i.test(s)) return false;
   if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(s)) return false;
   return /^[a-zA-Z0-9_-]+\/.+$/.test(s) || (s.indexOf("/") === -1 && isDirectVideoFile(s));
 }
 
-function safeTokenRefValue(value) {
+function safeStreamRefValue(value) {
   var val = String(value || "").trim();
   if (!val) return "";
-  if (isPlainOrB2FileName(val)) return val;
+  if (isPrivateStreamRef(val)) return val;
   return safeURL(val);
-}
-
-function extractWorkerFileName(rawUrl) {
-  var val = String(rawUrl || "").trim();
-  if (!val) return "";
-
-  var b2FakeUrl = val.match(/^https?:\/\/(b2_[a-zA-Z0-9_-]+)\/(.+)$/i);
-  if (b2FakeUrl) {
-    var pathPart = b2FakeUrl[2].split("?")[0];
-    try { pathPart = decodeURIComponent(pathPart); } catch (e) {}
-    return b2FakeUrl[1] + "/" + pathPart;
-  }
-
-  if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) {
-    try {
-      var u = new URL(val);
-      return decodeURIComponent(u.pathname.replace(/^\/+/, ""));
-    } catch (e) {
-      return val.replace(/^https?:\/\/[^\/]+/i, "").replace(/^\/+/, "").split("?")[0];
-    }
-  }
-
-  if (isPlainOrB2FileName(val)) {
-    return val.replace(/^\/+/, "");
-  }
-
-  return "";
-}
-
-function isWorkerStreamLink(rawUrl) {
-  return Boolean(extractWorkerFileName(rawUrl));
-}
-
-function isB2FileStream(rawUrl) {
-  var val = String(rawUrl || "").trim();
-  if (!val) return false;
-  if (/^(?:https?:\/\/)?b2_[a-zA-Z0-9_-]+\//i.test(val)) return true;
-  if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(val)) return true;
-  if (!/^https?:\/\//i.test(val) && isPlainOrB2FileName(val)) return true;
-  return false;
 }
 
 function hasDolby51Audio(movie) {
   if (!movie) return false;
-  if (isB2FileStream(movie.stream1) || isB2FileStream(movie.stream2)) return true;
+  if (isPrivateStreamRef(movie.stream1) || isPrivateStreamRef(movie.stream2)) return true;
   var blob = [
     movie.title,
     movie.category,
     movie.genre,
     movie.description,
-    movie.pinLabel,
-    movie.stream1,
-    movie.stream2
+    movie.pinLabel
   ].join(" ").toLowerCase();
   return /\b5\.1\b|dolby\s*5\.1|ddp5\.1|ac3/i.test(blob);
 }
@@ -386,9 +353,8 @@ async function resolveTokenStreamUrl(rawUrl, linkType, meta) {
     return raw;
   }
 
-  var workerFile = extractWorkerFileName(raw);
-  if (workerFile) {
-    return fetchSignedUrlByFileName(workerFile, meta);
+  if (isPrivateStreamRef(raw)) {
+    return fetchSignedStreamUrl(raw, meta);
   }
 
   return normalizeStreamUrl(raw);
@@ -402,7 +368,7 @@ async function playMovieByFileName(fileName, title) {
   var playTitle = title || cleanFile.replace(/\.[^/.]+$/, "");
   currentActiveMovieTitle = playTitle;
 
-  var signedUrl = await fetchSignedUrlByFileName(cleanFile);
+  var signedUrl = await fetchSignedStreamUrl(cleanFile);
   currentActiveStreamUrl = signedUrl;
 
   if (hasNativeVlcBridge()) {
@@ -580,18 +546,19 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
   currentActiveMovieTitle = cleanTitle;
 
   var servers = [];
-  if (s1) servers.push({ name: "⚡ Server 1", url: s1, linkType: linkType });
-  if (s2) servers.push({ name: "🚀 Server 2", url: s2, linkType: linkType });
+  if (s1) servers.push({ name: "⚡ Server 1", url: s1, linkType: linkType, serverNum: "1" });
+  if (s2) servers.push({ name: "🚀 Server 2", url: s2, linkType: linkType, serverNum: "2" });
   if (!servers.length) return;
 
   if (hasNativeVlcBridge()) {
     var vlcServer = servers.find(function (srv) {
       var norm = normalizeStreamUrl(srv.url);
-      return isWorkerStreamLink(srv.url) || isPixeldrainLink(srv.url) || isDirectVideoFile(norm);
+      return isPrivateStreamRef(srv.url) || isPixeldrainLink(srv.url) || isDirectVideoFile(norm);
     });
     if (vlcServer) {
       try {
-        var playableUrl = await resolveTokenStreamUrl(vlcServer.url, vlcServer.linkType, meta);
+        var vlcMeta = Object.assign({}, meta || {}, { server: vlcServer.serverNum });
+        var playableUrl = await resolveTokenStreamUrl(vlcServer.url, vlcServer.linkType, vlcMeta);
         currentActiveStreamUrl = playableUrl;
         launchNativeVlc(playableUrl, cleanTitle);
       } catch (err) {
@@ -624,12 +591,14 @@ async function openServerSelection(title, s1, s2, linkType, meta) {
     btn.addEventListener("click", function () {
       serverContainer.querySelectorAll(".jj-server-btn").forEach(function (b) { b.classList.remove("active"); });
       btn.classList.add("active");
-      playMovieStream(srv.url, cleanTitle, srv.linkType, meta);
+      var srvMeta = Object.assign({}, meta || {}, { server: srv.serverNum });
+      playMovieStream(srv.url, cleanTitle, srv.linkType, srvMeta);
     });
     serverContainer.appendChild(btn);
   });
 
-  playMovieStream(servers[0].url, cleanTitle, servers[0].linkType, meta);
+  var firstMeta = Object.assign({}, meta || {}, { server: servers[0].serverNum });
+  playMovieStream(servers[0].url, cleanTitle, servers[0].linkType, firstMeta);
 }
 
 async function playMovieStream(rawUrl, title, linkType, meta) {
@@ -652,7 +621,7 @@ async function playMovieStream(rawUrl, title, linkType, meta) {
   currentActiveStreamUrl = url;
   stage.innerHTML = "";
 
-  if (hasNativeVlcBridge() && (isWorkerStreamLink(raw) || isPixeldrainLink(raw) || isDirectVideoFile(url))) {
+  if (hasNativeVlcBridge() && (isPrivateStreamRef(raw) || isPixeldrainLink(raw) || isDirectVideoFile(url))) {
     closeInAppPlayer();
     launchNativeVlc(url, currentActiveMovieTitle);
     return;
@@ -1164,8 +1133,8 @@ function applyMoviesData(data) {
       pinLabel: String(item.pin_label || "").trim(),
       linkType: linkType,
       trailer: safeURL(rawTrailer),
-      stream1: safeTokenRefValue(rawStream1),
-      stream2: safeTokenRefValue(rawStream2),
+      stream1: safeStreamRefValue(rawStream1),
+      stream2: safeStreamRefValue(rawStream2),
       versions: []
     };
   });
@@ -1524,8 +1493,8 @@ function renderEpisodes(movie, eps, box) {
         var label = movie.title + " • S" + (Number(ep.season_number) || 1) + " • Episode " + ep.episode_number;
         openServerSelection(
           label,
-          safeTokenRefValue(ep.stream_url_1),
-          safeTokenRefValue(ep.stream_url_2),
+          safeStreamRefValue(ep.stream_url_1),
+          safeStreamRefValue(ep.stream_url_2),
           epLinkType,
           { id: movie.id, episodeId: ep.id }
         );
