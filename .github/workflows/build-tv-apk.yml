@@ -1163,7 +1163,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with URL Debug Toast & Resume
+      - name: 4. Setup Native LibVLC Player Accepting Any Link or Filename Format
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1268,6 +1268,25 @@ jobs:
                       handler.postDelayed(this, 500);
                   }
               };
+
+              private String acceptAnyLinkOrFile(String input) {
+                  String s = input == null ? "" : input.trim();
+                  if (s.isEmpty()) return "";
+                  // Preserve query string (?exp=...&sig=...) intact while normalizing special chars in path/name
+                  int qIdx = s.indexOf('?');
+                  String basePart = qIdx >= 0 ? s.substring(0, qIdx) : s;
+                  String queryPart = qIdx >= 0 ? s.substring(qIdx) : "";
+
+                  basePart = basePart
+                          .replace(" ", "%20")
+                          .replace("(", "%28")
+                          .replace(")", "%29")
+                          .replace("[", "%5B")
+                          .replace("]", "%5D")
+                          .replace("'", "%27");
+
+                  return basePart + queryPart;
+              }
 
               private void saveCurrentProgress(long currentMs, long totalMs) {
                   if (resumePrefs == null || resumeKey.isEmpty() || totalMs <= 0) return;
@@ -1402,14 +1421,7 @@ jobs:
                       return;
                   }
 
-                  String dbgUrl = rawVideoUrl.trim();
-                  String tail = dbgUrl.length() > 35 ? dbgUrl.substring(dbgUrl.length() - 35) : dbgUrl;
-                  Toast.makeText(this, "LEN:" + dbgUrl.length() + " | " + tail, Toast.LENGTH_LONG).show();
-
-                  safeVideoUrl = rawVideoUrl.trim()
-                          .replace(" ", "%20")
-                          .replace("(", "%28")
-                          .replace(")", "%29");
+                  safeVideoUrl = acceptAnyLinkOrFile(rawVideoUrl);
 
                   SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
                   resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
