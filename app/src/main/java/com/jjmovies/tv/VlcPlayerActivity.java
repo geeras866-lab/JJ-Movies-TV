@@ -215,17 +215,24 @@ public class VlcPlayerActivity extends AppCompatActivity {
         MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
         if (tracks != null && tracks.length > 0) {
             int cur = mediaPlayer.getAudioTrack();
+            int bestTrackId = -1;
             int firstValidId = -1;
+
             for (MediaPlayer.TrackDescription td : tracks) {
-                if (td != null && td.id != -1) {
-                    if (firstValidId == -1) firstValidId = td.id;
-                    if (td.id == cur) {
-                        audioTrackInitialized = true;
-                        return;
-                    }
+                if (td == null || td.id == -1) continue;
+                if (firstValidId == -1) firstValidId = td.id;
+                String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
+                if (n.contains("truehd") || n.contains("atmos") || n.contains("eac3") || n.contains("ddp") || n.contains("ac3") || n.contains("dolby") || n.contains("5.1")) {
+                    bestTrackId = td.id;
+                    break;
                 }
             }
-            if (firstValidId != -1) {
+
+            if (bestTrackId != -1) {
+                if (cur != bestTrackId) {
+                    mediaPlayer.setAudioTrack(bestTrackId);
+                }
+            } else if (cur <= 0 && firstValidId != -1) {
                 mediaPlayer.setAudioTrack(firstValidId);
             }
             audioTrackInitialized = true;
@@ -296,7 +303,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         String cleaned = cleanRipperTags(raw);
         cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
         if (cleaned.isEmpty()) {
-            cleaned = "Audio " + fallbackNum;
+            cleaned = "TrueHD / Dolby Audio " + fallbackNum;
         }
         return "JJ - " + cleaned;
     }
@@ -499,6 +506,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         ArrayList<String> options = new ArrayList<>();
         options.add("--audio-time-stretch");
+        options.add("--audio-resampler=soxr");
         options.add("--network-caching=3000");
         options.add("--file-caching=1500");
         options.add("--http-reconnect");
