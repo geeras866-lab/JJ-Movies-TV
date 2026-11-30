@@ -1163,7 +1163,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with HTTP Status & Content-Type Diagnostic
+      - name: 4. Setup Native LibVLC Player Matching Mobile Player Setup
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1190,8 +1190,6 @@ jobs:
           import org.videolan.libvlc.Media;
           import org.videolan.libvlc.MediaPlayer;
           import org.videolan.libvlc.util.VLCVideoLayout;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
           import java.util.ArrayList;
           import java.util.Locale;
 
@@ -1287,35 +1285,6 @@ jobs:
                           .replace("'", "%27");
 
                   return basePart + queryPart;
-              }
-
-              private void probeStreamHttpCode() {
-                  new Thread(() -> {
-                      String msg = "";
-                      HttpURLConnection conn = null;
-                      try {
-                          conn = (HttpURLConnection) new URL(safeVideoUrl).openConnection();
-                          conn.setInstanceFollowRedirects(true);
-                          conn.setRequestMethod("GET");
-                          conn.setRequestProperty("Range", "bytes=0-1");
-                          conn.setRequestProperty("User-Agent", MOBILE_UA);
-                          conn.setConnectTimeout(5000);
-                          conn.setReadTimeout(5000);
-                          int code = conn.getResponseCode();
-                          String cType = conn.getContentType();
-                          msg = "HTTP " + code + " | " + (cType != null ? cType : "no-type");
-                      } catch (Exception e) {
-                          msg = "ERR: " + e.getClass().getSimpleName() + " - " + e.getMessage();
-                      } finally {
-                          if (conn != null) conn.disconnect();
-                      }
-                      final String finalMsg = msg;
-                      runOnUiThread(() -> {
-                          if (!isFinishing()) {
-                              Toast.makeText(this, finalMsg, Toast.LENGTH_LONG).show();
-                          }
-                      });
-                  }).start();
               }
 
               private void saveCurrentProgress(long currentMs, long totalMs) {
@@ -1603,12 +1572,8 @@ jobs:
                       libVLC = null;
                   }
 
-                  probeStreamHttpCode();
-
                   ArrayList<String> options = new ArrayList<>();
-                  options.add("--aout=audiotrack");
                   options.add("--audio-time-stretch");
-                  options.add("--avcodec-hw=any");
                   options.add("--network-caching=3000");
                   options.add("--file-caching=1500");
                   options.add("--http-reconnect");
@@ -1648,7 +1613,7 @@ jobs:
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
                           loadingBox.setVisibility(View.GONE);
-                          Toast.makeText(this, "VLC ERR: Try Server 2", Toast.LENGTH_LONG).show();
+                          Toast.makeText(this, "Playback error. Try Server 2.", Toast.LENGTH_LONG).show();
                       }
                   }));
 
