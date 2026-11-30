@@ -91,3 +91,46 @@ public class MainActivity extends Activity {
             + "    if(!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');"
             + "  });"
             + "  hookVideos();"
+            + "}"
+            + "makeFocusable();"
+            + "new MutationObserver(makeFocusable).observe(document.body, {childList:true, subtree:true});"
+            + "document.addEventListener('keydown', function(e){"
+            + "  const focusables = Array.from(document.querySelectorAll('[tabindex=\"0\"], a, button, input')).filter(el => el.offsetParent !== null);"
+            + "  if(!focusables.length) return;"
+            + "  let curr = document.activeElement;"
+            + "  if(!focusables.includes(curr)){ focusables[0].focus(); return; }"
+            + "  const rect = curr.getBoundingClientRect();"
+            + "  let best = null, bestDist = Infinity;"
+            + "  const dir = e.key;"
+            + "  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(dir)){"
+            + "    e.preventDefault();"
+            + "    focusables.forEach(el => {"
+            + "      if(el === curr) return;"
+            + "      const r = el.getBoundingClientRect();"
+            + "      const dx = (r.left + r.width/2) - (rect.left + rect.width/2);"
+            + "      const dy = (r.top + r.height/2) - (rect.top + rect.height/2);"
+            + "      if(dir==='ArrowRight' && dx <= 10) return;"
+            + "      if(dir==='ArrowLeft' && dx >= -10) return;"
+            + "      if(dir==='ArrowDown' && dy <= 10) return;"
+            + "      if(dir==='ArrowUp' && dy >= -10) return;"
+            + "      const dist = (dir==='ArrowLeft'||dir==='ArrowRight') ? Math.abs(dx) + Math.abs(dy)*3 : Math.abs(dy) + Math.abs(dx)*3;"
+            + "      if(dist < bestDist){ bestDist = dist; best = el; }"
+            + "    });"
+            + "    if(best){ best.focus(); best.scrollIntoView({behavior:'smooth', block:'center', inline:'center'}); }"
+            + "  } else if(dir === 'Enter'){"
+            + "    curr.click();"
+            + "  }"
+            + "});"
+            + "})();";
+        webView.evaluateJavascript(js, null);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
+            webView.goBack();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+}
