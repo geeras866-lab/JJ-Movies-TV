@@ -1163,7 +1163,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player Matching Mobile Player Setup
+      - name: 4. Setup Native LibVLC Player for All Filenames & Links
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1198,6 +1198,7 @@ jobs:
               public static final String EXTRA_VIDEO_URL = "video_url";
               public static final String EXTRA_VIDEO_TITLE = "video_title";
               private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+              private static final String SITE_REFERRER = "https://jj-movies.pages.dev/";
 
               private LibVLC libVLC;
               private MediaPlayer mediaPlayer;
@@ -1269,22 +1270,14 @@ jobs:
                   }
               };
 
-              private String acceptAnyLinkOrFile(String input) {
+              private String normalizeAnyUrlOrFile(String input) {
                   String s = input == null ? "" : input.trim();
                   if (s.isEmpty()) return "";
                   int qIdx = s.indexOf('?');
-                  String basePart = qIdx >= 0 ? s.substring(0, qIdx) : s;
+                  String pathPart = qIdx >= 0 ? s.substring(0, qIdx) : s;
                   String queryPart = qIdx >= 0 ? s.substring(qIdx) : "";
-
-                  basePart = basePart
-                          .replace(" ", "%20")
-                          .replace("(", "%28")
-                          .replace(")", "%29")
-                          .replace("[", "%5B")
-                          .replace("]", "%5D")
-                          .replace("'", "%27");
-
-                  return basePart + queryPart;
+                  pathPart = pathPart.replace(" ", "%20");
+                  return pathPart + queryPart;
               }
 
               private void saveCurrentProgress(long currentMs, long totalMs) {
@@ -1420,7 +1413,7 @@ jobs:
                       return;
                   }
 
-                  safeVideoUrl = acceptAnyLinkOrFile(rawVideoUrl);
+                  safeVideoUrl = normalizeAnyUrlOrFile(rawVideoUrl);
 
                   SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
                   resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
@@ -1622,6 +1615,7 @@ jobs:
                   media.addOption(":network-caching=3000");
                   media.addOption(":http-reconnect");
                   media.addOption(":http-user-agent=" + MOBILE_UA);
+                  media.addOption(":http-referrer=" + SITE_REFERRER);
                   media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
                   mediaPlayer.setMedia(media);
                   media.release();
