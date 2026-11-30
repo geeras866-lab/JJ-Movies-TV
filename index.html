@@ -9,8 +9,8 @@
           copy_root() {
             for f in *; do
               case "$f" in
-                www|android|node_modules|.git|.github|assets|capacitor.config.json) continue ;;
-                *.apk|*.aab|*.zip|*.keystore|*.jks) continue ;;
+                www|android|node_modules|.git|.github|assets|capacitor.config.json|admin.html|functions|wrangler.toml|README.md) continue ;;
+                *.apk|*.aab|*.zip|*.keystore|*.jks|*.md) continue ;;
                 *)
                   if [ -e "$f" ]; then
                     cp -r "$f" www/
@@ -29,7 +29,7 @@
               echo "Found index.html in: $SRC"
               cp -r "$SRC"/. www/
             else
-              HTML=$(ls *.html 2>/dev/null | head -n 1 || true)
+              HTML=$(ls *.html 2>/dev/null | grep -v "admin.html" | head -n 1 || true)
               if [ -n "$HTML" ]; then
                 echo "No index.html, using $HTML as entry"
                 copy_root
@@ -38,12 +38,14 @@
             fi
           fi
 
+          # Safety cleanup: admin & backend files APK lo pack avvakunda
+          rm -rf www/admin.html www/functions www/package.json www/package-lock.json
+
           if [ ! -f www/index.html ]; then
             echo "ERROR: no HTML entry file found in repo"
             exit 1
           fi
 
-          rm -f www/package.json www/package-lock.json
           if [ ! -f package.json ]; then
             npm init -y >/dev/null 2>&1
           fi
