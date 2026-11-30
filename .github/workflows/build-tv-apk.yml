@@ -850,7 +850,7 @@ jobs:
                   GradientDrawable cardBg = new GradientDrawable();
                   cardBg.setColor(Color.parseColor("#F5090E1A"));
                   cardBg.setCornerRadius(dp(16));
-                  cardBg.setStroke(dp(1.5f), Color.parseColor("#6600E5FF"));
+                  cardBg.setStroke(dp(2), Color.parseColor("#6600E5FF"));
 
                   LinearLayout box = new LinearLayout(this);
                   box.setOrientation(LinearLayout.VERTICAL);
