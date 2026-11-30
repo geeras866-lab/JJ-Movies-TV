@@ -39,7 +39,7 @@ dependencies {
     implementation project(':capacitor-android')
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
-    implementation('org.videolan.android:libvlc-all:3.6.0') {
+    implementation('org.videolan.android:libvlc-all:3.6.3') {
         exclude group: 'androidx.legacy', module: 'legacy-support-v4'
     }
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
