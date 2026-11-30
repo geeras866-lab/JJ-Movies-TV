@@ -47,7 +47,7 @@
     if (!el) {
       el = document.createElement("div");
       el.id = "jjTvToast";
-      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(10,16,30,0.96);border:1.5px solid #00e5ff;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(0,229,255,0.35),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;";
+      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -103,7 +103,7 @@
     }
 
     overlay.innerHTML =
-      '<div style="width:100%;max-width:520px;background:#111827;border:2px solid rgba(255,36,80,0.55);border-radius:20px;padding:32px 28px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
+      '<div style="width:100%;max-width:520px;background:#111827;border:2px solid rgba(229,9,20,0.6);border-radius:20px;padding:32px 28px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
         '<div style="font-size:48px;margin-bottom:10px;">' + esc(cfg.icon || "🚀") + '</div>' +
         '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:14px;">JJ MOVIES TV</div>' +
         '<h2 style="margin:0 0 10px;font-size:24px;font-weight:900;color:#fff;">' + esc(cfg.title) + '</h2>' +
@@ -513,8 +513,57 @@
     );
   }
 
+  function injectTvRedWhiteTheme() {
+    if (document.getElementById("jjTvRedWhiteTheme")) return;
+    var st = document.createElement("style");
+    st.id = "jjTvRedWhiteTheme";
+    st.textContent =
+      "*:focus, .tv-focus, .tv-focused, .jj-tv-card.tv-focused, .jj-det-btn.tv-focused, .jj-tv-nav-item.tv-focused, .jj-det-ep-card.tv-focused, .jj-det-season-tab.tv-focused, .jj-btn-play-white.tv-focused, .jj-btn-info-dark.tv-focused {" +
+        "outline: 3px solid #ffffff !important;" +
+        "outline-offset: 2px !important;" +
+        "border-color: #ffffff !important;" +
+        "box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.78), 0 10px 28px rgba(0, 0, 0, 0.85) !important;" +
+        "transform: scale(1.04) !important;" +
+        "transition: transform 0.14s ease, box-shadow 0.14s ease !important;" +
+      "}" +
+      ".jj-det-btn.primary, .jj-btn-play-white {" +
+        "background: #ffffff !important;" +
+        "color: #0b0f19 !important;" +
+        "border: 2px solid #ffffff !important;" +
+        "font-weight: 900 !important;" +
+      "}" +
+      ".jj-det-btn.primary.tv-focused, .jj-btn-play-white.tv-focused {" +
+        "background: #e50914 !important;" +
+        "color: #ffffff !important;" +
+        "border-color: #ffffff !important;" +
+      "}" +
+      ".jj-det-btn, .jj-btn-info-dark {" +
+        "background: rgba(255, 255, 255, 0.12) !important;" +
+        "color: #f8fafc !important;" +
+        "border: 1.5px solid rgba(255, 255, 255, 0.22) !important;" +
+      "}" +
+      ".jj-det-btn.tv-focused, .jj-btn-info-dark.tv-focused {" +
+        "background: rgba(229, 9, 20, 0.28) !important;" +
+        "color: #ffffff !important;" +
+      "}" +
+      ".jj-tag-dolby, .jj-det-badge.dolby, .jj-card-dolby-pill, .jj-dolby-pill-badge {" +
+        "background: linear-gradient(135deg, #f59e0b, #d97706) !important;" +
+        "color: #0b0f19 !important;" +
+        "border: none !important;" +
+        "font-weight: 900 !important;" +
+      "}" +
+      ".jj-det-audio-line.dolby { color: #fbbf24 !important; }" +
+      ".jj-tv-nav-item.active {" +
+        "background: rgba(229, 9, 20, 0.22) !important;" +
+        "color: #ffffff !important;" +
+        "border-left: 3px solid #e50914 !important;" +
+      "}";
+    document.head.appendChild(st);
+  }
+
   function buildTvShell() {
     document.body.classList.add("jj-tv-active");
+    injectTvRedWhiteTheme();
 
     if (!document.getElementById("jjTvSplash")) {
       var dots = "";
