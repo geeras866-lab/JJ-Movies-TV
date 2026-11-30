@@ -172,7 +172,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
         setContentView(R.layout.activity_vlc_player);
 
         rawVideoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
+        if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
+            rawVideoUrl = getIntent().getStringExtra("VIDEO_URL");
+        }
         String titleExtra = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
+        if (titleExtra == null || titleExtra.trim().isEmpty()) {
+            titleExtra = getIntent().getStringExtra("VIDEO_TITLE");
+        }
         if (titleExtra != null && !titleExtra.trim().isEmpty()) {
             movieDisplayTitle = titleExtra.trim();
         }
@@ -332,6 +338,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         media.addOption(":network-caching=3000");
         media.addOption(":http-reconnect");
         media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
+        media.addOption(":http-user-agent=Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
         mediaPlayer.setMedia(media);
         media.release();
 
