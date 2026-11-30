@@ -1192,7 +1192,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with TrueHD/Dolby Priority + Clean Buffering
+      - name: 4. Setup Native LibVLC Player with Dolby Atmos/Surround AudioTrack Fix
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1419,7 +1419,9 @@ jobs:
                           if (td == null || td.id == -1) continue;
                           if (firstValidId == -1) firstValidId = td.id;
                           String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
-                          if (n.contains("truehd") || n.contains("atmos") || n.contains("eac3") || n.contains("ddp") || n.contains("ac3") || n.contains("dolby") || n.contains("5.1")) {
+                          if (n.contains("atmos") || n.contains("truehd") || n.contains("dts-hd") || n.contains("dts")
+                                  || n.contains("eac3") || n.contains("ddp") || n.contains("ac3")
+                                  || n.contains("dolby") || n.contains("7.1") || n.contains("5.1")) {
                               bestTrackId = td.id;
                               break;
                           }
@@ -1702,12 +1704,15 @@ jobs:
                   }
 
                   ArrayList<String> options = new ArrayList<>();
-                  options.add("--audio-time-stretch");
+                  options.add("--aout=audiotrack");
                   options.add("--audio-resampler=soxr");
+                  options.add("--avcodec-hw=any");
                   options.add("--network-caching=3000");
                   options.add("--file-caching=1500");
                   options.add("--http-reconnect");
                   options.add("--freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
+                  // Soundbar / Home Theatre (HDMI ARC/eARC) unte kindha line uncomment cheyyi:
+                  // options.add("--spdif");
 
                   libVLC = new LibVLC(this, options);
                   mediaPlayer = new MediaPlayer(libVLC);
@@ -1721,6 +1726,7 @@ jobs:
                           hasStartedPlaying = true;
                           loadingBox.setVisibility(View.GONE);
                           btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                          mediaPlayer.setVolume(100);
                           ensureActiveAudioTrack();
                           if (targetResume > 0L && !seekApplied[0]) {
                               seekApplied[0] = true;
