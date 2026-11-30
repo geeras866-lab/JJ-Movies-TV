@@ -262,6 +262,15 @@ jobs:
           </shape>
           EOF
 
+          cat << 'EOF' > app/src/main/res/drawable/bg_error_banner.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#F226070B" />
+              <stroke android:width="1.5dp" android:color="#FF5C5C" />
+              <corners android:radius="12dp" />
+          </shape>
+          EOF
+
           cat << 'EOF' > app/src/main/res/drawable/bg_track_item.xml
           <?xml version="1.0" encoding="utf-8"?>
           <selector xmlns:android="http://schemas.android.com/apk/res/android">
@@ -390,22 +399,6 @@ jobs:
                       android:textSize="11sp"
                       android:textStyle="bold" />
               </LinearLayout>
-
-              <TextView
-                  android:id="@+id/tv_error_banner"
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:layout_above="@+id/controls_overlay"
-                  android:layout_centerInParent="true"
-                  android:background="#E626070B"
-                  android:paddingStart="22dp"
-                  android:paddingTop="12dp"
-                  android:paddingEnd="22dp"
-                  android:paddingBottom="12dp"
-                  android:textColor="#FF8080"
-                  android:textSize="14sp"
-                  android:textStyle="bold"
-                  android:visibility="gone" />
 
               <RelativeLayout
                   android:id="@+id/controls_overlay"
@@ -720,6 +713,27 @@ jobs:
                       </LinearLayout>
                   </LinearLayout>
               </RelativeLayout>
+
+              <!-- ERROR BANNER: last child so it draws on top of everything -->
+              <TextView
+                  android:id="@+id/tv_error_banner"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_alignParentBottom="true"
+                  android:layout_centerHorizontal="true"
+                  android:layout_marginBottom="140dp"
+                  android:background="@drawable/bg_error_banner"
+                  android:elevation="16dp"
+                  android:gravity="center"
+                  android:maxWidth="720dp"
+                  android:paddingStart="24dp"
+                  android:paddingTop="14dp"
+                  android:paddingEnd="24dp"
+                  android:paddingBottom="14dp"
+                  android:textColor="#FF9A9A"
+                  android:textSize="15sp"
+                  android:textStyle="bold"
+                  android:visibility="gone" />
           </RelativeLayout>
           EOF
 
@@ -1179,7 +1193,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Clear Error Display
+      - name: 4. Setup Native LibVLC Player with Clear Error Display + HTTP Probe
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1206,6 +1220,8 @@ jobs:
           import org.videolan.libvlc.Media;
           import org.videolan.libvlc.MediaPlayer;
           import org.videolan.libvlc.util.VLCVideoLayout;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
           import java.util.ArrayList;
           import java.util.Locale;
 
@@ -1244,6 +1260,7 @@ jobs:
               private boolean controlsVisible = true;
               private boolean audioTrackInitialized = false;
               private boolean hasStartedPlaying = false;
+              private boolean probeRunning = false;
               private int aspectMode = 0;
 
               private int dpadSeekStreak = 0;
@@ -1271,7 +1288,8 @@ jobs:
                   long len = mediaPlayer != null ? mediaPlayer.getLength() : 0L;
                   long cur = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
                   if (len <= 0L && cur <= 0L) {
-                      showErrorMessage("Stuck at 0:00 — Stream not returning video bytes (check worker/file)");
+                      showErrorMessage("Stuck at 0:00 - checking stream...");
+                      probeStreamStatus("Stuck at 0:00");
                   }
               };
 
@@ -1304,8 +1322,8 @@ jobs:
                   if (tvErrorBanner != null) {
                       tvErrorBanner.setText(msg);
                       tvErrorBanner.setVisibility(View.VISIBLE);
+                      tvErrorBanner.bringToFront();
                   }
-                  Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
               }
 
               private void clearErrorMessage() {
@@ -1313,6 +1331,52 @@ jobs:
                       tvErrorBanner.setText("");
                       tvErrorBanner.setVisibility(View.GONE);
                   }
+              }
+
+              // Makes the same request VLC would make (same UA + Referer + Range)
+              // and shows the REAL HTTP status on screen.
+              private void probeStreamStatus(final String reason) {
+                  if (probeRunning || safeVideoUrl == null || safeVideoUrl.isEmpty()) return;
+                  probeRunning = true;
+                  final String target = safeVideoUrl;
+                  new Thread(() -> {
+                      String result;
+                      HttpURLConnection conn = null;
+                      try {
+                          conn = (HttpURLConnection) new URL(target).openConnection();
+                          conn.setInstanceFollowRedirects(true);
+                          conn.setConnectTimeout(8000);
+                          conn.setReadTimeout(8000);
+                          conn.setRequestProperty("User-Agent", MOBILE_UA);
+                          conn.setRequestProperty("Referer", SITE_REFERRER);
+                          conn.setRequestProperty("Range", "bytes=0-1023");
+                          int code = conn.getResponseCode();
+                          String type = conn.getContentType();
+                          String ranges = conn.getHeaderField("Accept-Ranges");
+                          String len = conn.getHeaderField("Content-Length");
+                          result = "HTTP " + code
+                              + " | " + (type != null ? type : "no content-type")
+                              + (ranges != null ? " | ranges: " + ranges : " | no Accept-Ranges")
+                              + (len != null ? " | " + len + " bytes" : "");
+                          if (code != 200 && code != 206) {
+                              result = reason + " -> " + result + "\nServer is blocking/rejecting the request";
+                          } else if (type != null && type.toLowerCase(Locale.US).contains("text/html")) {
+                              result = reason + " -> " + result + "\nGot a web page, not a video";
+                          } else {
+                              result = reason + " -> " + result + "\nServer OK - codec/format issue?";
+                          }
+                      } catch (Exception e) {
+                          result = reason + " -> Network error: " + e.getClass().getSimpleName()
+                              + (e.getMessage() != null ? " (" + e.getMessage() + ")" : "");
+                      } finally {
+                          if (conn != null) conn.disconnect();
+                      }
+                      final String out = result;
+                      runOnUiThread(() -> {
+                          probeRunning = false;
+                          if (!isFinishing() && !hasStartedPlaying) showErrorMessage(out);
+                      });
+                  }).start();
               }
 
               private String normalizeStreamTarget(String input) {
@@ -1488,7 +1552,7 @@ jobs:
 
                   if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
                       showErrorMessage("Invalid or empty video URL");
-                      handler.postDelayed(this::finish, 2000);
+                      handler.postDelayed(this::finish, 2500);
                       return;
                   }
 
@@ -1666,10 +1730,8 @@ jobs:
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
                           handler.removeCallbacks(stuckAtZeroCheckRunnable);
-                          String tail = safeVideoUrl.length() > 28
-                              ? safeVideoUrl.substring(safeVideoUrl.length() - 28)
-                              : safeVideoUrl;
-                          showErrorMessage("VLC Error: Stream failed (" + tail + ")");
+                          showErrorMessage("VLC Error: stream failed - checking server...");
+                          probeStreamStatus("VLC Error");
                       }
                   }));
 
