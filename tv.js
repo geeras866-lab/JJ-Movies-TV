@@ -191,31 +191,24 @@
     return Boolean(m.stream1 || m.stream2 || m.stream_url_1 || m.stream_url_2);
   }
 
-  function isB2Link(rawUrl) {
+  function isPrivateStream(rawUrl) {
     var val = String(rawUrl || "").trim();
     if (!val) return false;
-    if (/backblazeb2\.com/i.test(val)) return true;
-    if (/^(?:https?:\/\/)?b2[_-][a-zA-Z0-9_-]+\//i.test(val)) return true;
-    if (/\.workers\.dev\//i.test(val)) return true;
-    if (!/^https?:\/\//i.test(val) && !/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(val)) {
-      return /^[a-zA-Z0-9_-]+\/.+$/.test(val) || /\.(mkv|mp4|webm|m3u8|avi|mov|m4v)(\?.*)?$/i.test(val);
-    }
-    return false;
+    if (val === "stream/hd") return true;
+    return !/^https?:\/\//i.test(val) && !/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(val);
   }
 
   function isDolbyMovie(m) {
     if (!m) return false;
     var s1 = String(m.stream1 || m.stream_url_1 || "");
     var s2 = String(m.stream2 || m.stream_url_2 || "");
-    if (isB2Link(s1) || isB2Link(s2)) return true;
+    if (isPrivateStream(s1) || isPrivateStream(s2)) return true;
 
     var blob = [
       m.title,
       m.description,
       m.pinLabel || m.pin_label,
-      m.category,
-      s1,
-      s2
+      m.category
     ].join(" ");
 
     return /dolby|atmos|ddp|dd\+|eac3|ac3|5\.1/i.test(blob);
@@ -377,7 +370,9 @@
       switchBtn.style.cssText = "background:#1e293b;color:#fff;border:2px solid rgba(255,255,255,0.25);border-radius:8px;padding:8px 16px;font-size:13px;font-weight:800;cursor:pointer;";
       switchBtn.addEventListener("click", function () {
         closeTvEmbedPlayer();
-        resolveAndPlayInVlc(title, backupStream, "", meta);
+        var nextServer = (meta && meta.server === "2") ? "1" : "2";
+        var nextMeta = Object.assign({}, meta || {}, { server: nextServer });
+        resolveAndPlayInVlc(title, backupStream, "", nextMeta);
       });
       btnGroup.appendChild(switchBtn);
     }
@@ -441,36 +436,22 @@
         var pid = m ? m[1] : chosen;
         playableUrl = "https://pixeldrain.com/api/file/" + pid;
         isDirect = true;
-      } else {
-        var workerFile = "";
-        var b2Match = chosen.match(/^https?:\/\/(b2_[a-zA-Z0-9_-]+)\/(.+)$/i);
-        if (b2Match) {
-          workerFile = b2Match[1] + "/" + decodeURIComponent(b2Match[2].split("?")[0]);
-        } else if (/^https?:\/\/[^\/]+\.workers\.dev\//i.test(chosen)) {
-          try {
-            var u = new URL(chosen);
-            workerFile = decodeURIComponent(u.pathname.replace(/^\/+/, ""));
-          } catch (e) {}
-        } else if (!/^https?:\/\//i.test(chosen) && !/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(chosen)) {
-          workerFile = chosen.replace(/^\/+/, "");
-        }
+      } else if (isPrivateStream(chosen)) {
+        showTvToast("🔊 Loading Dolby 5.1 Stream...");
+        var qp = new URLSearchParams();
+        if (meta && meta.id) qp.set("id", String(meta.id));
+        if (meta && meta.episodeId) qp.set("episode_id", String(meta.episodeId));
+        if (meta && meta.server) qp.set("server", String(meta.server));
 
-        if (workerFile) {
-          showTvToast("🔊 Loading Dolby 5.1 Stream...");
-          var qp = new URLSearchParams();
-          qp.set("file", workerFile);
-          if (meta && meta.id) qp.set("id", String(meta.id));
-          if (meta && meta.episodeId) qp.set("episode_id", String(meta.episodeId));
-          var tokRes = await fetch("./api/get-token?" + qp.toString(), { cache: "no-store" });
-          if (!tokRes.ok) throw new Error("Token error (" + tokRes.status + ")");
-          var tokData = await tokRes.json();
-          if (!tokData || !tokData.url) throw new Error("Stream URL not found");
-          playableUrl = String(tokData.url).trim();
-          isDirect = true;
-        } else {
-          playableUrl = normalizeEmbedUrl(chosen);
-          isDirect = isDirectMediaUrl(playableUrl);
-        }
+        var tokRes = await fetch("./api/get-token?" + qp.toString(), { cache: "no-store" });
+        if (!tokRes.ok) throw new Error("Token error (" + tokRes.status + ")");
+        var tokData = await tokRes.json();
+        if (!tokData || !tokData.url) throw new Error("Stream URL not found");
+        playableUrl = String(tokData.url).trim();
+        isDirect = (tokData.type !== "external") && isDirectMediaUrl(playableUrl);
+      } else {
+        playableUrl = normalizeEmbedUrl(chosen);
+        isDirect = isDirectMediaUrl(playableUrl);
       }
 
       if (isDirect) {
@@ -488,7 +469,9 @@
     } catch (err) {
       if (backupStream && backupStream !== chosen) {
         tvIsLaunchingStream = false;
-        resolveAndPlayInVlc(title, backupStream, "", meta);
+        var nextServer = (meta && meta.server === "2") ? "1" : "2";
+        var nextMeta = Object.assign({}, meta || {}, { server: nextServer });
+        resolveAndPlayInVlc(title, backupStream, "", nextMeta);
       } else if (/^https?:\/\//i.test(chosen) && !triggerNativeVlc(chosen, title)) {
         openTvEmbedPlayer(title, normalizeEmbedUrl(chosen), "", meta);
       } else {
@@ -843,7 +826,7 @@
         if (movie.type === "series") {
           openTvDetails(movie);
         } else {
-          resolveAndPlayInVlc(movie.title, movie.stream1, movie.stream2, { id: movie.id });
+          resolveAndPlayInVlc(movie.title, movie.stream1, movie.stream2, { id: movie.id, server: "1" });
         }
       });
       if (!document.getElementById("jjTvUpdateOverlay") && (takeFocus || (hadHeroFocus && curFocusedId === "jjHeroPlayBtn"))) {
@@ -1005,7 +988,7 @@
     var playMain = document.getElementById("jjDetPlayMain");
     if (playMain) {
       playMain.addEventListener("click", function () {
-        resolveAndPlayInVlc(movie.title, movie.stream1, movie.stream2, { id: movie.id });
+        resolveAndPlayInVlc(movie.title, movie.stream1, movie.stream2, { id: movie.id, server: "1" });
       });
       setTvFocus(playMain);
     }
@@ -1013,7 +996,7 @@
     var playS2 = document.getElementById("jjDetPlayS2");
     if (playS2) {
       playS2.addEventListener("click", function () {
-        resolveAndPlayInVlc(movie.title, movie.stream2, movie.stream1, { id: movie.id });
+        resolveAndPlayInVlc(movie.title, movie.stream2, movie.stream1, { id: movie.id, server: "2" });
       });
     }
 
@@ -1120,7 +1103,7 @@
             var ep = eps.find(function (x) { return String(x.id) === epBtn.getAttribute("data-epid"); });
             if (!ep) return;
             var label = movie.title + " • S" + activeSeason + " E" + ep.episode_number;
-            resolveAndPlayInVlc(label, ep.stream_url_1, ep.stream_url_2, { id: movie.id, episodeId: ep.id });
+            resolveAndPlayInVlc(label, ep.stream_url_1, ep.stream_url_2, { id: movie.id, episodeId: ep.id, server: "1" });
           });
         });
       }
