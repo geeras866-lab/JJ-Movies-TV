@@ -1192,7 +1192,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Clear Error Display + HTTP Probe
+      - name: 4. Setup Native LibVLC Player with TrueHD/Dolby Priority + Clean Buffering
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1291,11 +1291,13 @@ jobs:
                       long cur = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
                       if (len > 0L || cur > 0L) {
                           progressSeen = true;
+                          clearErrorMessage();
                           return;
                       }
-                      showErrorMessage("Stuck at 0:00 - checking stream...");
-                      probeStreamStatus("Stuck at 0:00");
-                      handler.postDelayed(this, 12000L);
+                      if (tvBufferingText != null && loadingBox != null && loadingBox.getVisibility() == View.VISIBLE) {
+                          tvBufferingText.setText("Loading stream...");
+                      }
+                      handler.postDelayed(this, 18000L);
                   }
               };
 
@@ -1368,7 +1370,7 @@ jobs:
                           } else if (type != null && type.toLowerCase(Locale.US).contains("text/html")) {
                               result = reason + " -> " + result + "\nGot a web page, not a video";
                           } else {
-                              result = reason + " -> " + result + "\nServer OK - codec/format issue?";
+                              result = "";
                           }
                       } catch (Exception e) {
                           result = reason + " -> Network error: " + e.getClass().getSimpleName()
@@ -1379,7 +1381,9 @@ jobs:
                       final String out = result;
                       runOnUiThread(() -> {
                           probeRunning = false;
-                          if (!isFinishing() && !progressSeen) showErrorMessage(out);
+                          if (!isFinishing() && !progressSeen && out != null && !out.isEmpty()) {
+                              showErrorMessage(out);
+                          }
                       });
                   }).start();
               }
@@ -1408,20 +1412,25 @@ jobs:
                   MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
                   if (tracks != null && tracks.length > 0) {
                       int cur = mediaPlayer.getAudioTrack();
-                      boolean valid = false;
+                      int bestTrackId = -1;
+                      int firstValidId = -1;
+
                       for (MediaPlayer.TrackDescription td : tracks) {
-                          if (td.id != -1 && td.id == cur) {
-                              valid = true;
+                          if (td == null || td.id == -1) continue;
+                          if (firstValidId == -1) firstValidId = td.id;
+                          String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
+                          if (n.contains("truehd") || n.contains("atmos") || n.contains("eac3") || n.contains("ddp") || n.contains("ac3") || n.contains("dolby") || n.contains("5.1")) {
+                              bestTrackId = td.id;
                               break;
                           }
                       }
-                      if (!valid) {
-                          for (MediaPlayer.TrackDescription td : tracks) {
-                              if (td.id != -1) {
-                                  mediaPlayer.setAudioTrack(td.id);
-                                  break;
-                              }
+
+                      if (bestTrackId != -1) {
+                          if (cur != bestTrackId) {
+                              mediaPlayer.setAudioTrack(bestTrackId);
                           }
+                      } else if (cur <= 0 && firstValidId != -1) {
+                          mediaPlayer.setAudioTrack(firstValidId);
                       }
                       audioTrackInitialized = true;
                   }
@@ -1491,7 +1500,7 @@ jobs:
                   String cleaned = cleanRipperTags(raw);
                   cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
                   if (cleaned.isEmpty()) {
-                      cleaned = "Dolby / Audio " + fallbackNum;
+                      cleaned = "TrueHD / Dolby Audio " + fallbackNum;
                   }
                   return "JJ - " + cleaned;
               }
@@ -1694,6 +1703,7 @@ jobs:
 
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--audio-time-stretch");
+                  options.add("--audio-resampler=soxr");
                   options.add("--network-caching=3000");
                   options.add("--file-caching=1500");
                   options.add("--http-reconnect");
@@ -1751,7 +1761,7 @@ jobs:
                       media.release();
 
                       mediaPlayer.play();
-                      handler.postDelayed(stuckAtZeroCheckRunnable, 6000L);
+                      handler.postDelayed(stuckAtZeroCheckRunnable, 18000L);
                   } catch (Exception ex) {
                       showErrorMessage("Media Init Error: " + ex.getMessage());
                   }
