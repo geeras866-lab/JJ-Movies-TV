@@ -201,19 +201,19 @@ jobs:
           </manifest>
           EOF
 
-      - name: 2. Setup Icons, Audio-Subtitles Card, Resume Card & Player Layout
+      - name: 2. Setup Icons, Neon Drawables & TV Player Layout
         run: |
           cat << 'EOF' > app/src/main/res/values/ic_launcher_background.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <color name="ic_launcher_background">#080D18</color>
+              <color name="ic_launcher_background">#060911</color>
           </resources>
           EOF
 
           if [ -f "assets/icon-only.png" ]; then
             if command -v convert >/dev/null 2>&1; then
               convert "assets/icon-only.png" PNG32:"app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" || cp "assets/icon-only.png" "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
-              convert -size 320x180 xc:"#080D18" \( "assets/icon-only.png" -resize 140x140 \) -gravity center -composite PNG32:"app/src/main/res/drawable/tv_banner.png" || cp "assets/icon-only.png" "app/src/main/res/drawable/tv_banner.png"
+              convert -size 320x180 xc:"#060911" \( "assets/icon-only.png" -resize 140x140 \) -gravity center -composite PNG32:"app/src/main/res/drawable/tv_banner.png" || cp "assets/icon-only.png" "app/src/main/res/drawable/tv_banner.png"
             else
               cp "assets/icon-only.png" "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
               cp "assets/icon-only.png" "app/src/main/res/drawable/tv_banner.png"
@@ -247,8 +247,8 @@ jobs:
           cat << 'EOF' > app/src/main/res/drawable/bg_buffering_card.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#E60D1526" />
-              <stroke android:width="1.5dp" android:color="#66FF2450" />
+              <solid android:color="#EB09101D" />
+              <stroke android:width="1.5dp" android:color="#8000E5FF" />
               <corners android:radius="16dp" />
           </shape>
           EOF
@@ -256,8 +256,8 @@ jobs:
           cat << 'EOF' > app/src/main/res/drawable/bg_tracks_card.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F0141824" />
-              <stroke android:width="1dp" android:color="#33FFFFFF" />
+              <solid android:color="#F50B111E" />
+              <stroke android:width="1.5dp" android:color="#6600E5FF" />
               <corners android:radius="16dp" />
           </shape>
           EOF
@@ -267,8 +267,8 @@ jobs:
           <selector xmlns:android="http://schemas.android.com/apk/res/android">
               <item android:state_focused="true">
                   <shape android:shape="rectangle">
-                      <solid android:color="#33FF6B00" />
-                      <stroke android:width="1.5dp" android:color="#FF6B00" />
+                      <solid android:color="#3300E5FF" />
+                      <stroke android:width="1.5dp" android:color="#00E5FF" />
                       <corners android:radius="8dp" />
                   </shape>
               </item>
@@ -287,14 +287,14 @@ jobs:
               <item android:state_focused="true">
                   <shape android:shape="rectangle">
                       <solid android:color="#E50914" />
-                      <stroke android:width="2.5dp" android:color="#FFFFFF" />
+                      <stroke android:width="2dp" android:color="#00E5FF" />
                       <corners android:radius="10dp" />
                   </shape>
               </item>
               <item>
                   <shape android:shape="rectangle">
-                      <solid android:color="#222A3A" />
-                      <stroke android:width="1dp" android:color="#44FFFFFF" />
+                      <solid android:color="#161E2E" />
+                      <stroke android:width="1dp" android:color="#33FFFFFF" />
                       <corners android:radius="10dp" />
                   </shape>
               </item>
@@ -304,8 +304,8 @@ jobs:
           cat << 'EOF' > app/src/main/res/drawable/bg_play_circle.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-              <solid android:color="#26000000" />
-              <stroke android:width="2dp" android:color="#FFFFFF" />
+              <solid android:color="#3300E5FF" />
+              <stroke android:width="2dp" android:color="#00E5FF" />
           </shape>
           EOF
 
@@ -368,14 +368,14 @@ jobs:
                   <ProgressBar
                       android:layout_width="44dp"
                       android:layout_height="44dp"
-                      android:indeterminateTint="#FF2450" />
+                      android:indeterminateTint="#00E5FF" />
 
                   <TextView
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:layout_marginTop="12dp"
-                      android:letterSpacing="0.14"
-                      android:text="JJ MOVIES"
+                      android:letterSpacing="0.16"
+                      android:text="JJ MOVIES TV"
                       android:textColor="#FFFFFF"
                       android:textSize="13sp"
                       android:textStyle="bold" />
@@ -386,7 +386,7 @@ jobs:
                       android:layout_height="wrap_content"
                       android:layout_marginTop="4dp"
                       android:text="Buffering 0%"
-                      android:textColor="#FF8A3D"
+                      android:textColor="#00E5FF"
                       android:textSize="11sp"
                       android:textStyle="bold" />
               </LinearLayout>
@@ -459,8 +459,8 @@ jobs:
                               android:layout_marginHorizontal="12dp"
                               android:layout_weight="1"
                               android:focusable="true"
-                              android:progressTint="#FF6B00"
-                              android:thumbTint="#FF6B00" />
+                              android:progressTint="#00E5FF"
+                              android:thumbTint="#00E5FF" />
 
                           <TextView
                               android:id="@+id/tv_total_time"
@@ -616,7 +616,7 @@ jobs:
                               android:layout_height="wrap_content"
                               android:layout_marginBottom="12dp"
                               android:text="Audio"
-                              android:textColor="#FFFFFF"
+                              android:textColor="#00E5FF"
                               android:textSize="17sp"
                               android:textStyle="bold" />
 
@@ -650,7 +650,7 @@ jobs:
                               android:layout_height="wrap_content"
                               android:layout_marginBottom="12dp"
                               android:text="Subtitles"
-                              android:textColor="#FFFFFF"
+                              android:textColor="#00E5FF"
                               android:textSize="17sp"
                               android:textStyle="bold" />
 
@@ -686,7 +686,7 @@ jobs:
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
                                   android:text="Normal"
-                                  android:textColor="#FF6B00"
+                                  android:textColor="#00E5FF"
                                   android:textSize="13sp"
                                   android:textStyle="bold" />
                           </LinearLayout>
@@ -699,15 +699,15 @@ jobs:
                               android:focusable="true"
                               android:max="3"
                               android:progress="1"
-                              android:progressTint="#FF6B00"
-                              android:thumbTint="#FF6B00" />
+                              android:progressTint="#00E5FF"
+                              android:thumbTint="#00E5FF" />
                       </LinearLayout>
                   </LinearLayout>
               </RelativeLayout>
           </RelativeLayout>
           EOF
 
-      - name: 3. Setup MainActivity (Splash Mask + Sleek Exit Dialog + APK Updater)
+      - name: 3. Setup Redesigned MainActivity (Dark Neon TV Shell + Exit Dialog + APK Updater)
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/MainActivity.java
           package com.jjmovies.tv;
@@ -824,7 +824,7 @@ jobs:
                   GradientDrawable focused = new GradientDrawable();
                   focused.setColor(focusedColor);
                   focused.setCornerRadius(dp(24));
-                  focused.setStroke(dp(2), Color.WHITE);
+                  focused.setStroke(dp(2), Color.parseColor("#00E5FF"));
 
                   GradientDrawable normal = new GradientDrawable();
                   normal.setColor(normalColor);
@@ -848,9 +848,9 @@ jobs:
                   }
 
                   GradientDrawable cardBg = new GradientDrawable();
-                  cardBg.setColor(Color.parseColor("#F50C0F17"));
+                  cardBg.setColor(Color.parseColor("#F5090E1A"));
                   cardBg.setCornerRadius(dp(16));
-                  cardBg.setStroke(dp(1), Color.parseColor("#2AFFFFFF"));
+                  cardBg.setStroke(dp(1.5f), Color.parseColor("#6600E5FF"));
 
                   LinearLayout box = new LinearLayout(this);
                   box.setOrientation(LinearLayout.VERTICAL);
@@ -860,12 +860,12 @@ jobs:
 
                   TextView badge = new TextView(this);
                   badge.setText("JJ MOVIES TV");
-                  badge.setTextColor(Color.WHITE);
+                  badge.setTextColor(Color.parseColor("#03111C"));
                   badge.setTextSize(10f);
                   badge.setTypeface(null, Typeface.BOLD);
                   badge.setPadding(dp(10), dp(3), dp(10), dp(3));
                   GradientDrawable badgeBg = new GradientDrawable();
-                  badgeBg.setColor(Color.parseColor("#E50914"));
+                  badgeBg.setColor(Color.parseColor("#00E5FF"));
                   badgeBg.setCornerRadius(dp(12));
                   badge.setBackground(badgeBg);
                   box.addView(badge);
@@ -901,7 +901,7 @@ jobs:
                   btnCancel.setTextColor(Color.WHITE);
                   btnCancel.setTextSize(14f);
                   btnCancel.setTypeface(null, Typeface.BOLD);
-                  btnCancel.setBackground(makePillBtnBg(Color.parseColor("#1E2433"), Color.parseColor("#334155")));
+                  btnCancel.setBackground(makePillBtnBg(Color.parseColor("#161E2E"), Color.parseColor("#0284C7")));
                   btnCancel.setFocusable(true);
                   LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(dp(120), dp(42));
                   b1Lp.rightMargin = dp(12);
@@ -913,7 +913,7 @@ jobs:
                   btnExit.setTextColor(Color.WHITE);
                   btnExit.setTextSize(14f);
                   btnExit.setTypeface(null, Typeface.BOLD);
-                  btnExit.setBackground(makePillBtnBg(Color.parseColor("#1E2433"), Color.parseColor("#E50914")));
+                  btnExit.setBackground(makePillBtnBg(Color.parseColor("#161E2E"), Color.parseColor("#E50914")));
                   btnExit.setFocusable(true);
                   LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(dp(120), dp(42));
                   btnRow.addView(btnExit, b2Lp);
@@ -1102,9 +1102,9 @@ jobs:
                           if (splashMask != null) splashMask.setVisibility(View.GONE);
                           if (req != null && req.isForMainFrame()) {
                               String offlineHtml = "<html><body style='background:#000;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;text-align:center;'>"
-                                  + "<h2 style='color:#e50914;'>No Internet Connection</h2>"
+                                  + "<h2 style='color:#00e5ff;'>No Internet Connection</h2>"
                                   + "<p style='color:#94a3b8;'>Check your Wi-Fi or Ethernet and press OK to retry.</p>"
-                                  + "<button autofocus onclick=\"location.href='" + SITE_URL + "'\" style='margin-top:16px;padding:12px 28px;background:#e50914;color:#fff;border:0;border-radius:8px;font-weight:bold;font-size:16px;'>Retry</button>"
+                                  + "<button autofocus onclick=\"location.href='" + SITE_URL + "'\" style='margin-top:16px;padding:12px 28px;background:#0284c7;color:#fff;border:0;border-radius:8px;font-weight:bold;font-size:16px;'>Retry</button>"
                                   + "</body></html>";
                               view.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null);
                           }
@@ -1163,7 +1163,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player for All Filenames & Links
+      - name: 4. Setup Redesigned Native LibVLC Player
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1270,7 +1270,7 @@ jobs:
                   }
               };
 
-              private String normalizeAnyUrlOrFile(String input) {
+              private String normalizeStreamTarget(String input) {
                   String s = input == null ? "" : input.trim();
                   if (s.isEmpty()) return "";
                   int qIdx = s.indexOf('?');
@@ -1403,7 +1403,13 @@ jobs:
                   setContentView(R.layout.activity_vlc_player);
 
                   rawVideoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
+                  if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
+                      rawVideoUrl = getIntent().getStringExtra("VIDEO_URL");
+                  }
                   String titleExtra = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
+                  if (titleExtra == null || titleExtra.trim().isEmpty()) {
+                      titleExtra = getIntent().getStringExtra("VIDEO_TITLE");
+                  }
                   if (titleExtra != null && !titleExtra.trim().isEmpty()) {
                       movieDisplayTitle = titleExtra.trim();
                   }
@@ -1413,7 +1419,7 @@ jobs:
                       return;
                   }
 
-                  safeVideoUrl = normalizeAnyUrlOrFile(rawVideoUrl);
+                  safeVideoUrl = normalizeStreamTarget(rawVideoUrl);
 
                   SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
                   resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
@@ -1606,7 +1612,7 @@ jobs:
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
                           loadingBox.setVisibility(View.GONE);
-                          Toast.makeText(this, "Playback error. Try Server 2.", Toast.LENGTH_LONG).show();
+                          Toast.makeText(this, "Stream unavailable. Try Server 2.", Toast.LENGTH_LONG).show();
                       }
                   }));
 
