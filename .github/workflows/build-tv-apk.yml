@@ -391,6 +391,22 @@ jobs:
                       android:textStyle="bold" />
               </LinearLayout>
 
+              <TextView
+                  android:id="@+id/tv_error_banner"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_above="@+id/controls_overlay"
+                  android:layout_centerInParent="true"
+                  android:background="#E626070B"
+                  android:paddingStart="22dp"
+                  android:paddingTop="12dp"
+                  android:paddingEnd="22dp"
+                  android:paddingBottom="12dp"
+                  android:textColor="#FF8080"
+                  android:textSize="14sp"
+                  android:textStyle="bold"
+                  android:visibility="gone" />
+
               <RelativeLayout
                   android:id="@+id/controls_overlay"
                   android:layout_width="match_parent"
@@ -1163,7 +1179,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Redesigned Native LibVLC Player
+      - name: 4. Setup Native LibVLC Player with Clear Error Display
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1207,7 +1223,7 @@ jobs:
               private RelativeLayout controlsOverlay, tracksOverlay, resumeOverlay;
               private LinearLayout loadingBox, audioTracksContainer, subtitleTracksContainer;
               private SeekBar seekBar, subtitleSizeSeekBar;
-              private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal;
+              private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal, tvErrorBanner;
               private TextView tvResumeTitle, tvResumeSubtitle;
               private Button btnResumeContinue, btnResumeRestart;
               private ImageButton btnPlayPause, btnTracks;
@@ -1227,6 +1243,7 @@ jobs:
               private boolean isUserSeeking = false;
               private boolean controlsVisible = true;
               private boolean audioTrackInitialized = false;
+              private boolean hasStartedPlaying = false;
               private int aspectMode = 0;
 
               private int dpadSeekStreak = 0;
@@ -1249,6 +1266,15 @@ jobs:
                   }
               };
 
+              private final Runnable stuckAtZeroCheckRunnable = () -> {
+                  if (isFinishing() || hasStartedPlaying) return;
+                  long len = mediaPlayer != null ? mediaPlayer.getLength() : 0L;
+                  long cur = mediaPlayer != null ? mediaPlayer.getTime() : 0L;
+                  if (len <= 0L && cur <= 0L) {
+                      showErrorMessage("Stuck at 0:00 — Stream not returning video bytes (check worker/file)");
+                  }
+              };
+
               private final Runnable progressUpdater = new Runnable() {
                   @Override
                   public void run() {
@@ -1256,6 +1282,8 @@ jobs:
                           long total = mediaPlayer.getLength();
                           long current = mediaPlayer.getTime();
                           if (total > 0) {
+                              hasStartedPlaying = true;
+                              clearErrorMessage();
                               seekBar.setMax((int) total);
                               seekBar.setProgress((int) Math.max(0, current));
                               tvCurrentTime.setText(formatTime(current));
@@ -1269,6 +1297,23 @@ jobs:
                       handler.postDelayed(this, 500);
                   }
               };
+
+              private void showErrorMessage(String msg) {
+                  if (msg == null || msg.trim().isEmpty()) return;
+                  if (loadingBox != null) loadingBox.setVisibility(View.GONE);
+                  if (tvErrorBanner != null) {
+                      tvErrorBanner.setText(msg);
+                      tvErrorBanner.setVisibility(View.VISIBLE);
+                  }
+                  Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+              }
+
+              private void clearErrorMessage() {
+                  if (tvErrorBanner != null) {
+                      tvErrorBanner.setText("");
+                      tvErrorBanner.setVisibility(View.GONE);
+                  }
+              }
 
               private String normalizeStreamTarget(String input) {
                   String s = input == null ? "" : input.trim();
@@ -1413,18 +1458,6 @@ jobs:
                   if (titleExtra != null && !titleExtra.trim().isEmpty()) {
                       movieDisplayTitle = titleExtra.trim();
                   }
-                  if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
-                      Toast.makeText(this, "Invalid video URL", Toast.LENGTH_SHORT).show();
-                      finish();
-                      return;
-                  }
-
-                  safeVideoUrl = normalizeStreamTarget(rawVideoUrl);
-
-                  SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
-                  resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
-                  resumeKey = "pos_" + movieDisplayTitle.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_");
-                  subtitleSizeIndex = Math.max(0, Math.min(3, prefs.getInt("sub_size_idx", 1)));
 
                   videoLayout = findViewById(R.id.vlc_video_layout);
                   controlsOverlay = findViewById(R.id.controls_overlay);
@@ -1432,6 +1465,7 @@ jobs:
                   resumeOverlay = findViewById(R.id.resume_overlay);
                   loadingBox = findViewById(R.id.vlc_loading_box);
                   tvBufferingText = findViewById(R.id.tv_buffering_text);
+                  tvErrorBanner = findViewById(R.id.tv_error_banner);
                   seekBar = findViewById(R.id.vlc_seekbar);
                   tvCurrentTime = findViewById(R.id.tv_current_time);
                   tvTotalTime = findViewById(R.id.tv_total_time);
@@ -1451,6 +1485,20 @@ jobs:
                   ImageButton btnAspect = findViewById(R.id.btn_aspect);
 
                   if (tvTitle != null) tvTitle.setText(movieDisplayTitle);
+
+                  if (rawVideoUrl == null || rawVideoUrl.trim().isEmpty()) {
+                      showErrorMessage("Invalid or empty video URL");
+                      handler.postDelayed(this::finish, 2000);
+                      return;
+                  }
+
+                  safeVideoUrl = normalizeStreamTarget(rawVideoUrl);
+
+                  SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
+                  resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
+                  resumeKey = "pos_" + movieDisplayTitle.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_");
+                  subtitleSizeIndex = Math.max(0, Math.min(3, prefs.getInt("sub_size_idx", 1)));
+
                   if (tvSubtitleSizeVal != null) tvSubtitleSizeVal.setText(subSizeLabels[subtitleSizeIndex]);
                   if (subtitleSizeSeekBar != null) subtitleSizeSeekBar.setProgress(subtitleSizeIndex);
 
@@ -1559,6 +1607,9 @@ jobs:
                   int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
                   int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
                   audioTrackInitialized = false;
+                  hasStartedPlaying = false;
+                  clearErrorMessage();
+                  handler.removeCallbacks(stuckAtZeroCheckRunnable);
 
                   if (mediaPlayer != null) {
                       mediaPlayer.stop();
@@ -1587,6 +1638,9 @@ jobs:
 
                   mediaPlayer.setEventListener(event -> runOnUiThread(() -> {
                       if (event.type == MediaPlayer.Event.Playing) {
+                          hasStartedPlaying = true;
+                          clearErrorMessage();
+                          handler.removeCallbacks(stuckAtZeroCheckRunnable);
                           loadingBox.setVisibility(View.GONE);
                           btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
                           ensureActiveAudioTrack();
@@ -1611,22 +1665,30 @@ jobs:
                               }
                           }
                       } else if (event.type == MediaPlayer.Event.EncounteredError) {
-                          loadingBox.setVisibility(View.GONE);
-                          Toast.makeText(this, "Stream unavailable. Try Server 2.", Toast.LENGTH_LONG).show();
+                          handler.removeCallbacks(stuckAtZeroCheckRunnable);
+                          String tail = safeVideoUrl.length() > 28
+                              ? safeVideoUrl.substring(safeVideoUrl.length() - 28)
+                              : safeVideoUrl;
+                          showErrorMessage("VLC Error: Stream failed (" + tail + ")");
                       }
                   }));
 
-                  Media media = new Media(libVLC, Uri.parse(safeVideoUrl));
-                  media.setHWDecoderEnabled(true, true);
-                  media.addOption(":network-caching=3000");
-                  media.addOption(":http-reconnect");
-                  media.addOption(":http-user-agent=" + MOBILE_UA);
-                  media.addOption(":http-referrer=" + SITE_REFERRER);
-                  media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
-                  mediaPlayer.setMedia(media);
-                  media.release();
+                  try {
+                      Media media = new Media(libVLC, Uri.parse(safeVideoUrl));
+                      media.setHWDecoderEnabled(true, true);
+                      media.addOption(":network-caching=3000");
+                      media.addOption(":http-reconnect");
+                      media.addOption(":http-user-agent=" + MOBILE_UA);
+                      media.addOption(":http-referrer=" + SITE_REFERRER);
+                      media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
+                      mediaPlayer.setMedia(media);
+                      media.release();
 
-                  mediaPlayer.play();
+                      mediaPlayer.play();
+                      handler.postDelayed(stuckAtZeroCheckRunnable, 6000L);
+                  } catch (Exception ex) {
+                      showErrorMessage("Media Init Error: " + ex.getMessage());
+                  }
               }
 
               private void openTracksPanel() {
@@ -1839,6 +1901,7 @@ jobs:
               @Override
               protected void onStop() {
                   super.onStop();
+                  handler.removeCallbacks(stuckAtZeroCheckRunnable);
                   if (mediaPlayer != null) {
                       saveCurrentProgress(mediaPlayer.getTime(), mediaPlayer.getLength());
                       try { mediaPlayer.stop(); } catch (Exception ignored) {}
