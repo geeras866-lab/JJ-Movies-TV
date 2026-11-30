@@ -27,8 +27,8 @@ public class MainActivity extends Activity {
             if (url == null || url.isEmpty()) return;
             runOnUiThread(() -> {
                 Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
-                intent.putExtra("VIDEO_URL", url);
-                intent.putExtra("VIDEO_TITLE", title != null ? title : "JJ Movies");
+                intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, url);
+                intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies");
                 startActivity(intent);
             });
         }
