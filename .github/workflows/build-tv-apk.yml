@@ -192,6 +192,12 @@ jobs:
                   </activity>
 
                   <activity
+                      android:name=".EmbedPlayerActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|uiMode"
+                      android:exported="false"
+                      android:screenOrientation="landscape" />
+
+                  <activity
                       android:name=".VlcPlayerActivity"
                       android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|uiMode"
                       android:exported="false"
@@ -736,8 +742,313 @@ jobs:
           </RelativeLayout>
           EOF
 
-      - name: 3. Setup Redesigned MainActivity (Red/White TV Shell + Exit Dialog + APK Updater)
+      - name: 3. Setup EmbedPlayerActivity (Filemoon / Embeds) & MainActivity
         run: |
+          cat << 'EOF' > app/src/main/java/com/jjmovies/tv/EmbedPlayerActivity.java
+          package com.jjmovies.tv;
+
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.os.SystemClock;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.CookieManager;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import androidx.appcompat.app.AppCompatActivity;
+          import java.io.ByteArrayInputStream;
+          import java.util.Locale;
+
+          public class EmbedPlayerActivity extends AppCompatActivity {
+
+              public static final String EXTRA_EMBED_URL = "embed_url";
+              public static final String EXTRA_EMBED_TITLE = "embed_title";
+
+              private FrameLayout rootContainer;
+              private WebView embedWebView;
+              private View customView = null;
+              private WebChromeClient.CustomViewCallback customViewCallback = null;
+              private View pointerView;
+              private TextView hintBadge;
+              private float cursorX = -1f;
+              private float cursorY = -1f;
+              private boolean pointerActive = false;
+
+              private boolean isAdHost(String url) {
+                  if (url == null) return false;
+                  String u = url.toLowerCase(Locale.US);
+                  return u.contains("doubleclick.net")
+                      || u.contains("googlesyndication.com")
+                      || u.contains("popads.net")
+                      || u.contains("popcash.net")
+                      || u.contains("propellerads")
+                      || u.contains("adsterra")
+                      || u.contains("exoclick")
+                      || u.contains("trafficjunky")
+                      || u.contains("juicyads")
+                      || u.contains("clickadu")
+                      || u.contains("hilltopads")
+                      || u.contains("monetag")
+                      || u.contains("acscdn")
+                      || u.contains("histats.com")
+                      || u.contains("mc.yandex.ru");
+              }
+
+              private void hideSystemUi() {
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  );
+              }
+
+              private void ensureCursorInitialized(View container) {
+                  int w = container.getWidth();
+                  int h = container.getHeight();
+                  if (w <= 0 || h <= 0) return;
+                  if (cursorX < 0 || cursorY < 0) {
+                      cursorX = w / 2f;
+                      cursorY = h / 2f;
+                  }
+                  cursorX = Math.max(8f, Math.min(w - 8f, cursorX));
+                  cursorY = Math.max(8f, Math.min(h - 8f, cursorY));
+                  pointerActive = true;
+                  pointerView.setVisibility(View.VISIBLE);
+                  pointerView.bringToFront();
+                  pointerView.setTranslationX(cursorX - 14f);
+                  pointerView.setTranslationY(cursorY - 14f);
+                  if (hintBadge != null) {
+                      hintBadge.setVisibility(View.VISIBLE);
+                      hintBadge.bringToFront();
+                  }
+              }
+
+              private void moveCursorBy(float dx, float dy) {
+                  if (rootContainer == null) return;
+                  cursorX += dx;
+                  cursorY += dy;
+                  ensureCursorInitialized(rootContainer);
+                  long now = SystemClock.uptimeMillis();
+                  MotionEvent hover = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, cursorX, cursorY, 0);
+                  View target = customView != null ? customView : embedWebView;
+                  if (target != null) target.dispatchGenericMotionEvent(hover);
+                  hover.recycle();
+              }
+
+              private void clickAtCursor() {
+                  if (rootContainer == null) return;
+                  ensureCursorInitialized(rootContainer);
+                  long now = SystemClock.uptimeMillis();
+                  MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cursorX, cursorY, 0);
+                  MotionEvent up = MotionEvent.obtain(now, now + 45, MotionEvent.ACTION_UP, cursorX, cursorY, 0);
+                  View target = customView != null ? customView : embedWebView;
+                  if (target != null) {
+                      target.dispatchTouchEvent(down);
+                      target.dispatchTouchEvent(up);
+                  }
+                  down.recycle();
+                  up.recycle();
+              }
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  hideSystemUi();
+
+                  String embedUrl = getIntent().getStringExtra(EXTRA_EMBED_URL);
+                  if (embedUrl == null || embedUrl.trim().isEmpty()) {
+                      Toast.makeText(this, "Invalid stream URL", Toast.LENGTH_SHORT).show();
+                      finish();
+                      return;
+                  }
+
+                  rootContainer = new FrameLayout(this);
+                  rootContainer.setBackgroundColor(Color.BLACK);
+
+                  embedWebView = new WebView(this);
+                  embedWebView.setBackgroundColor(Color.BLACK);
+                  rootContainer.addView(embedWebView, new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT
+                  ));
+
+                  GradientDrawable cursorCircle = new GradientDrawable();
+                  cursorCircle.setShape(GradientDrawable.OVAL);
+                  cursorCircle.setColor(Color.parseColor("#66FF2450"));
+                  cursorCircle.setStroke(4, Color.WHITE);
+
+                  pointerView = new View(this);
+                  pointerView.setBackground(cursorCircle);
+                  pointerView.setVisibility(View.GONE);
+                  FrameLayout.LayoutParams pParams = new FrameLayout.LayoutParams(28, 28);
+                  pParams.gravity = Gravity.TOP | Gravity.START;
+                  rootContainer.addView(pointerView, pParams);
+
+                  hintBadge = new TextView(this);
+                  hintBadge.setText("D-Pad: Move Pointer  •  OK: Click Play  •  Back: Exit");
+                  hintBadge.setTextColor(Color.WHITE);
+                  hintBadge.setTextSize(12f);
+                  hintBadge.setBackgroundColor(Color.parseColor("#B3080D18"));
+                  hintBadge.setPadding(24, 10, 24, 10);
+                  hintBadge.setVisibility(View.GONE);
+                  FrameLayout.LayoutParams hParams = new FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.WRAP_CONTENT,
+                      FrameLayout.LayoutParams.WRAP_CONTENT
+                  );
+                  hParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                  hParams.topMargin = 20;
+                  rootContainer.addView(hintBadge, hParams);
+
+                  setContentView(rootContainer);
+
+                  WebSettings s = embedWebView.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setLoadWithOverviewMode(true);
+                  s.setUseWideViewPort(true);
+                  s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  s.setSupportMultipleWindows(false);
+                  s.setJavaScriptCanOpenWindowsAutomatically(false);
+                  s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+
+                  CookieManager.getInstance().setAcceptCookie(true);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(embedWebView, true);
+
+                  embedWebView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          if (customView != null) {
+                              callback.onCustomViewHidden();
+                              return;
+                          }
+                          customView = view;
+                          customViewCallback = callback;
+                          rootContainer.addView(customView, new FrameLayout.LayoutParams(
+                              FrameLayout.LayoutParams.MATCH_PARENT,
+                              FrameLayout.LayoutParams.MATCH_PARENT
+                          ));
+                          embedWebView.setVisibility(View.GONE);
+                          pointerView.bringToFront();
+                          hintBadge.bringToFront();
+                          hideSystemUi();
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          if (customView == null) return;
+                          rootContainer.removeView(customView);
+                          customView = null;
+                          embedWebView.setVisibility(View.VISIBLE);
+                          if (customViewCallback != null) {
+                              customViewCallback.onCustomViewHidden();
+                              customViewCallback = null;
+                          }
+                          hideSystemUi();
+                      }
+                  });
+
+                  embedWebView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          if (request != null && request.getUrl() != null && isAdHost(request.getUrl().toString())) {
+                              return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+                          }
+                          return super.shouldInterceptRequest(view, request);
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          if (request != null && request.getUrl() != null && isAdHost(request.getUrl().toString())) {
+                              return true;
+                          }
+                          return false;
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          super.onPageFinished(view, url);
+                          rootContainer.postDelayed(() -> ensureCursorInitialized(rootContainer), 400);
+                      }
+                  });
+
+                  embedWebView.loadUrl(embedUrl.trim());
+              }
+
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent event) {
+                  int action = event.getAction();
+                  int code = event.getKeyCode();
+
+                  if (code == KeyEvent.KEYCODE_BACK) {
+                      if (action == KeyEvent.ACTION_DOWN) finish();
+                      return true;
+                  }
+
+                  float step = event.getRepeatCount() > 2 ? 56f : 32f;
+
+                  if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                      if (action == KeyEvent.ACTION_DOWN) moveCursorBy(0f, -step);
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                      if (action == KeyEvent.ACTION_DOWN) moveCursorBy(0f, step);
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                      if (action == KeyEvent.ACTION_DOWN) moveCursorBy(-step, 0f);
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                      if (action == KeyEvent.ACTION_DOWN) moveCursorBy(step, 0f);
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                      if (action == KeyEvent.ACTION_DOWN) {
+                          if (!pointerActive && rootContainer != null) {
+                              ensureCursorInitialized(rootContainer);
+                          }
+                          clickAtCursor();
+                      }
+                      return true;
+                  }
+
+                  return super.dispatchKeyEvent(event);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  hideSystemUi();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  super.onDestroy();
+                  if (embedWebView != null) {
+                      embedWebView.destroy();
+                      embedWebView = null;
+                  }
+              }
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/MainActivity.java
           package com.jjmovies.tv;
 
@@ -801,6 +1112,17 @@ jobs:
                           Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
                           intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, url.trim());
                           intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
+                          startActivity(intent);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void openEmbedPlayer(String url, String title) {
+                      if (url == null || url.trim().isEmpty()) return;
+                      runOnUiThread(() -> {
+                          Intent intent = new Intent(MainActivity.this, EmbedPlayerActivity.class);
+                          intent.putExtra(EmbedPlayerActivity.EXTRA_EMBED_URL, url.trim());
+                          intent.putExtra(EmbedPlayerActivity.EXTRA_EMBED_TITLE, title != null ? title : "JJ Movies TV");
                           startActivity(intent);
                       });
                   }
