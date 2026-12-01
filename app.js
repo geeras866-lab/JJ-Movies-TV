@@ -801,6 +801,46 @@ function createExtraSections() {
         transition: transform 0.14s ease, box-shadow 0.14s ease;
         z-index: 5;
       }
+      /* ---------- Live TV Note Bar (Zero APK Rebuild) ---------- */
+      #jjTvLiveNoteBar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 16px;
+        padding: 10px 18px;
+        background: linear-gradient(90deg, rgba(229, 9, 20, 0.24), rgba(14, 18, 30, 0.96) 55%, rgba(229, 9, 20, 0.14));
+        border: 1.5px solid rgba(229, 9, 20, 0.6);
+        border-left: 4px solid #e50914;
+        border-radius: 10px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+      }
+      #jjTvLiveNoteBar.tv-note-hidden {
+        display: none !important;
+      }
+      .jj-tv-note-badge {
+        background: #e50914;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 900;
+        letter-spacing: 1px;
+        padding: 4px 10px;
+        border-radius: 5px;
+        text-transform: uppercase;
+        flex-shrink: 0;
+      }
+      .jj-tv-note-text {
+        color: #f8fafc;
+        font-size: 14px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 1;
+      }
+      .jj-tv-note-text strong {
+        color: #fbbf24;
+        margin-right: 6px;
+      }
     `;
     document.head.appendChild(style);
   }
@@ -826,6 +866,82 @@ function createExtraSections() {
   }
 
   ensureInAppPlayerModal();
+}
+
+// ---------- Live TV Note Bar (Mounts inside #jjTvMain above #jjTvHero) ----------
+var jjTvNoteRotateTimer = null;
+
+function renderTvLiveNoteBar(tvNotes) {
+  if (!isTvAppMode()) return;
+
+  function mountBar() {
+    var tvMain = document.getElementById("jjTvMain");
+    var tvHero = document.getElementById("jjTvHero");
+    if (!tvMain) return false;
+
+    var bar = document.getElementById("jjTvLiveNoteBar");
+    if (!Array.isArray(tvNotes) || !tvNotes.length) {
+      if (bar) bar.remove();
+      if (jjTvNoteRotateTimer) clearInterval(jjTvNoteRotateTimer);
+      return true;
+    }
+
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "jjTvLiveNoteBar";
+      if (tvHero && tvHero.parentNode === tvMain) {
+        tvMain.insertBefore(bar, tvHero);
+      } else {
+        tvMain.prepend(bar);
+      }
+    }
+
+    function syncSearchVisibility() {
+      var searchPanel = document.getElementById("jjTvSearchPanel");
+      var isSearchOpen = Boolean(searchPanel && searchPanel.classList.contains("open"));
+      bar.classList.toggle("tv-note-hidden", isSearchOpen);
+    }
+
+    var searchPanelEl = document.getElementById("jjTvSearchPanel");
+    if (searchPanelEl && !searchPanelEl.__jjNoteObserved && typeof MutationObserver !== "undefined") {
+      searchPanelEl.__jjNoteObserved = true;
+      var obs = new MutationObserver(syncSearchVisibility);
+      obs.observe(searchPanelEl, { attributes: true, attributeFilter: ["class"] });
+    }
+    syncSearchVisibility();
+
+    var idx = 0;
+    function paintNote(item) {
+      var cleanTitle = String(item.title || "").replace(/^\s*\[TV\]\s*/i, "").trim();
+      var cleanBody = extractNoticeButton(item.message).cleanMessage;
+      bar.innerHTML =
+        '<span class="jj-tv-note-badge">📢 UPDATE</span>' +
+        '<div class="jj-tv-note-text">' +
+          (cleanTitle ? '<strong>' + escapeHTML(cleanTitle) + ':</strong>' : '') +
+          escapeHTML(cleanBody) +
+        '</div>';
+    }
+
+    paintNote(tvNotes[0]);
+    if (jjTvNoteRotateTimer) clearInterval(jjTvNoteRotateTimer);
+    if (tvNotes.length > 1) {
+      jjTvNoteRotateTimer = setInterval(function () {
+        idx = (idx + 1) % tvNotes.length;
+        paintNote(tvNotes[idx]);
+      }, 5000);
+    }
+    return true;
+  }
+
+  if (mountBar()) return;
+
+  var attempts = 0;
+  var waitTimer = setInterval(function () {
+    attempts++;
+    if (mountBar() || attempts >= 40) {
+      clearInterval(waitTimer);
+    }
+  }, 250);
 }
 
 // ---------- TV-Only Dolby 5.1 Theatre Section ----------
@@ -1766,24 +1882,36 @@ function loadMessages() {
   fetchFromApi("messages")
     .then(function (data) {
       var activeMessages = Array.isArray(data) ? data : [];
-      if (!activeMessages.length) {
+
+      var tvNotes = activeMessages.filter(function (m) {
+        return /^\s*\[TV\]/i.test(String(m.title || "").trim());
+      });
+      if (isTvAppMode()) {
+        renderTvLiveNoteBar(tvNotes);
+      }
+
+      var webAppMessages = activeMessages.filter(function (m) {
+        return !/^\s*\[TV\]/i.test(String(m.title || "").trim());
+      });
+
+      if (!webAppMessages.length) {
         if (tickerContainer) tickerContainer.style.display = "none";
         return;
       }
 
-      var popupCandidates = activeMessages.filter(function (m) {
+      var popupCandidates = webAppMessages.filter(function (m) {
         return !/^\s*\[NOTICE\]/i.test(String(m.title || "").trim());
       });
 
       var popupNotice = pickTargetedNotice(popupCandidates);
-      if (popupNotice && !window.__JJ_APP_BLOCKED) {
+      if (popupNotice && !window.__JJ_APP_BLOCKED && !isTvAppMode()) {
         renderStartupNoticeModal(popupNotice);
       }
 
-      var remainingNotices = activeMessages.filter(function (m) {
+      var remainingNotices = webAppMessages.filter(function (m) {
         return !popupNotice || String(m.id) !== String(popupNotice.id);
       });
-      var barItems = remainingNotices.length ? remainingNotices : activeMessages;
+      var barItems = remainingNotices.length ? remainingNotices : webAppMessages;
 
       if (!tickerWrapper || !tickerContainer) return;
       tickerContainer.style.display = "flex";
