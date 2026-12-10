@@ -12,7 +12,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -49,17 +48,33 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
 
-    private LinearLayout osdOverlay;
-    private ProgressBar loadingSpinner;
+    private FrameLayout osdOverlay;
+    private LinearLayout bufferingCard;
+    private TextView bufferingText;
     private TextView titleView;
-    private TextView timeView;
+    private TextView curTimeView;
+    private TextView totalTimeView;
     private SeekBar seekBar;
-    private Button btnRew, btnPlayPause, btnFwd, btnQuality, btnAudio, btnSub;
+
+    private TextView btnBack;
+    private TextView btnTracks;
+    private TextView btnPlayPause;
+    private TextView btnQuality;
+    private TextView btnAspect;
 
     private String originalUrl = "";
     private String videoTitle = "JJ Movies TV";
 
-    // HLS Quality variants parsed from master.m3u8
+    private final MediaPlayer.ScaleType[] scaleTypes = new MediaPlayer.ScaleType[]{
+            MediaPlayer.ScaleType.SURFACE_BEST_FIT,
+            MediaPlayer.ScaleType.SURFACE_FIT_SCREEN,
+            MediaPlayer.ScaleType.SURFACE_FILL,
+            MediaPlayer.ScaleType.SURFACE_16_9,
+            MediaPlayer.ScaleType.SURFACE_ORIGINAL
+    };
+    private final String[] scaleLabels = new String[]{"Fit", "Zoom", "Fill", "16:9", "Original"};
+    private int currentScaleIdx = 0;
+
     private static class HlsQuality {
         String label;
         String streamInfLine;
@@ -120,40 +135,96 @@ public class VlcPlayerActivity extends AppCompatActivity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
+        // Video Surface
         videoLayout = new VLCVideoLayout(this);
         root.addView(videoLayout, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        loadingSpinner = new ProgressBar(this);
-        FrameLayout.LayoutParams spParams = new FrameLayout.LayoutParams(120, 120, Gravity.CENTER);
-        root.addView(loadingSpinner, spParams);
+        // Center JJ MOVIES Buffering Card
+        bufferingCard = new LinearLayout(this);
+        bufferingCard.setOrientation(LinearLayout.VERTICAL);
+        bufferingCard.setGravity(Gravity.CENTER);
+        bufferingCard.setPadding(52, 36, 52, 36);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.parseColor("#E611141C"));
+        cardBg.setCornerRadius(28f);
+        cardBg.setStroke(2, Color.parseColor("#66E50914"));
+        bufferingCard.setBackground(cardBg);
 
-        osdOverlay = new LinearLayout(this);
-        osdOverlay.setOrientation(LinearLayout.VERTICAL);
-        osdOverlay.setGravity(Gravity.BOTTOM);
-        osdOverlay.setPadding(48, 36, 48, 36);
-        osdOverlay.setBackgroundColor(Color.parseColor("#88000000"));
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.getIndeterminateDrawable().setTint(Color.parseColor("#E50914"));
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(90, 90);
+        spLp.bottomMargin = 16;
+        bufferingCard.addView(spinner, spLp);
 
-        // Top Title
+        TextView brandTxt = new TextView(this);
+        brandTxt.setText("J J  M O V I E S");
+        brandTxt.setTextColor(Color.parseColor("#CBD5E1"));
+        brandTxt.setTextSize(13);
+        brandTxt.setTypeface(null, Typeface.BOLD);
+        bufferingCard.addView(brandTxt);
+
+        bufferingText = new TextView(this);
+        bufferingText.setText("Buffering 0%");
+        bufferingText.setTextColor(Color.parseColor("#FF6B00"));
+        bufferingText.setTextSize(12);
+        bufferingText.setTypeface(null, Typeface.BOLD);
+        LinearLayout.LayoutParams btLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        btLp.topMargin = 6;
+        bufferingCard.addView(bufferingText, btLp);
+
+        FrameLayout.LayoutParams bcLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        root.addView(bufferingCard, bcLp);
+
+        // OSD Overlay
+        osdOverlay = new FrameLayout(this);
+        osdOverlay.setBackgroundColor(Color.parseColor("#55000000"));
+
+        // Top Bar (Back Arrow + Centered Title)
+        FrameLayout topBar = new FrameLayout(this);
+        topBar.setPadding(42, 32, 42, 20);
+
+        btnBack = makeIconButton("←", 22, v -> finish());
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        topBar.addView(btnBack, backLp);
+
         titleView = new TextView(this);
         titleView.setText(videoTitle);
         titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(22);
+        titleView.setTextSize(20);
         titleView.setTypeface(null, Typeface.BOLD);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        osdOverlay.addView(titleView, titleParams);
+        titleView.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        topBar.addView(titleView, titleLp);
 
-        // Time + SeekBar
-        timeView = new TextView(this);
-        timeView.setText("00:00 / 00:00");
-        timeView.setTextColor(Color.LTGRAY);
-        timeView.setTextSize(14);
-        osdOverlay.addView(timeView);
+        osdOverlay.addView(topBar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        // Bottom Controls Container
+        LinearLayout bottomBox = new LinearLayout(this);
+        bottomBox.setOrientation(LinearLayout.VERTICAL);
+        bottomBox.setPadding(48, 20, 48, 34);
+
+        // Seek Row: curTime + SeekBar + totalTime
+        LinearLayout seekRow = new LinearLayout(this);
+        seekRow.setOrientation(LinearLayout.HORIZONTAL);
+        seekRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        curTimeView = new TextView(this);
+        curTimeView.setText("0:00");
+        curTimeView.setTextColor(Color.WHITE);
+        curTimeView.setTextSize(13);
+        seekRow.addView(curTimeView);
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
         seekBar.setFocusable(false);
+        seekBar.getProgressDrawable().setTint(Color.parseColor("#FF6B00"));
+        seekBar.getThumb().setTint(Color.parseColor("#FF6B00"));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
@@ -165,33 +236,56 @@ public class VlcPlayerActivity extends AppCompatActivity {
             @Override public void onStartTrackingTouch(SeekBar sb) { isSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) { isSeeking = false; scheduleHideOsd(); }
         });
-        LinearLayout.LayoutParams sbParams = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sbLp.setMargins(20, 0, 20, 0);
+        seekRow.addView(seekBar, sbLp);
+
+        totalTimeView = new TextView(this);
+        totalTimeView.setText("0:00");
+        totalTimeView.setTextColor(Color.WHITE);
+        totalTimeView.setTextSize(13);
+        seekRow.addView(totalTimeView);
+
+        bottomBox.addView(seekRow);
+
+        // Bottom Action Row: Left (Tracks) | Center (Play/Pause) | Right (Quality + Fit)
+        FrameLayout actionRow = new FrameLayout(this);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        sbParams.setMargins(0, 8, 0, 18);
-        osdOverlay.addView(seekBar, sbParams);
+        arLp.topMargin = 18;
+        actionRow.setLayoutParams(arLp);
 
-        // Control Buttons Row
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+        btnTracks = makeIconButton("🔊 Audio / Sub", 14, v -> showTracksMenu());
+        FrameLayout.LayoutParams trLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL);
+        actionRow.addView(btnTracks, trLp);
 
-        btnRew = makeTvButton("⏪ -10s", v -> seekBy(-10000));
-        btnPlayPause = makeTvButton("⏸ Pause", v -> togglePlayPause());
-        btnFwd = makeTvButton("⏩ +10s", v -> seekBy(10000));
-        btnQuality = makeTvButton("🎚 Quality: Auto", v -> showQualityDialog());
-        btnAudio = makeTvButton("🔊 Audio", v -> showAudioDialog());
-        btnSub = makeTvButton("💬 Subtitles", v -> showSubtitleDialog());
+        btnPlayPause = makeCirclePlayButton(v -> togglePlayPause());
+        FrameLayout.LayoutParams ppLp = new FrameLayout.LayoutParams(124, 124, Gravity.CENTER);
+        actionRow.addView(btnPlayPause, ppLp);
 
-        btnQuality.setVisibility(View.GONE); // Shown automatically when HLS qualities load
+        LinearLayout rightGroup = new LinearLayout(this);
+        rightGroup.setOrientation(LinearLayout.HORIZONTAL);
+        rightGroup.setGravity(Gravity.CENTER_VERTICAL);
 
-        btnRow.addView(btnRew);
-        btnRow.addView(btnPlayPause);
-        btnRow.addView(btnFwd);
-        btnRow.addView(btnQuality);
-        btnRow.addView(btnAudio);
-        btnRow.addView(btnSub);
+        btnQuality = makeIconButton("⚙ Auto", 14, v -> showQualityDialog());
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        qLp.rightMargin = 14;
+        rightGroup.addView(btnQuality, qLp);
 
-        osdOverlay.addView(btnRow);
+        btnAspect = makeIconButton("⛶ Fit", 14, v -> cycleAspectRatio());
+        rightGroup.addView(btnAspect);
+
+        FrameLayout.LayoutParams rgLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        actionRow.addView(rightGroup, rgLp);
+
+        bottomBox.addView(actionRow);
+
+        osdOverlay.addView(bottomBox, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
         root.addView(osdOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -199,36 +293,32 @@ public class VlcPlayerActivity extends AppCompatActivity {
         btnPlayPause.requestFocus();
     }
 
-    private Button makeTvButton(String text, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(14);
-        b.setFocusable(true);
-        b.setFocusableInTouchMode(true);
-        b.setPadding(26, 14, 26, 14);
+    private TextView makeIconButton(String text, float textSizeSp, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(textSizeSp);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(26, 14, 26, 14);
+        tv.setFocusable(true);
+        tv.setFocusableInTouchMode(true);
+        applyPillStyle(tv, false);
 
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 14, 0);
-        b.setLayoutParams(lp);
-
-        applyButtonStyle(b, false);
-        b.setOnFocusChangeListener((v, hasFocus) -> {
-            applyButtonStyle(b, hasFocus);
+        tv.setOnFocusChangeListener((v, hasFocus) -> {
+            applyPillStyle(tv, hasFocus);
             if (hasFocus) scheduleHideOsd();
         });
-        b.setOnClickListener(v -> {
+        tv.setOnClickListener(v -> {
             scheduleHideOsd();
             listener.onClick(v);
         });
-        return b;
+        return tv;
     }
 
-    private void applyButtonStyle(Button b, boolean focused) {
+    private void applyPillStyle(TextView tv, boolean focused) {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(14f);
+        bg.setCornerRadius(24f);
         if (focused) {
             bg.setColor(Color.parseColor("#E50914"));
             bg.setStroke(4, Color.WHITE);
@@ -236,7 +326,41 @@ public class VlcPlayerActivity extends AppCompatActivity {
             bg.setColor(Color.parseColor("#33FFFFFF"));
             bg.setStroke(2, Color.parseColor("#55FFFFFF"));
         }
-        b.setBackground(bg);
+        tv.setBackground(bg);
+    }
+
+    private TextView makeCirclePlayButton(View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText("⏸");
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(26);
+        tv.setGravity(Gravity.CENTER);
+        tv.setFocusable(true);
+        tv.setFocusableInTouchMode(true);
+        applyCircleStyle(tv, true);
+
+        tv.setOnFocusChangeListener((v, hasFocus) -> {
+            applyCircleStyle(tv, hasFocus);
+            if (hasFocus) scheduleHideOsd();
+        });
+        tv.setOnClickListener(v -> {
+            scheduleHideOsd();
+            listener.onClick(v);
+        });
+        return tv;
+    }
+
+    private void applyCircleStyle(TextView tv, boolean focused) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        if (focused) {
+            bg.setColor(Color.parseColor("#E50914"));
+            bg.setStroke(5, Color.WHITE);
+        } else {
+            bg.setColor(Color.parseColor("#66000000"));
+            bg.setStroke(4, Color.WHITE);
+        }
+        tv.setBackground(bg);
     }
 
     private void initVlc() {
@@ -244,7 +368,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         args.add("--no-drop-late-frames");
         args.add("--no-skip-frames");
         args.add("--network-caching=2500");
-        args.add("--spdif"); // Dolby Atmos / AC3 / EAC3 passthrough
+        args.add("--spdif"); // Dolby Atmos / 5.1 passthrough
         args.add("--audio-time-stretch");
 
         libVLC = new LibVLC(this, args);
@@ -257,13 +381,20 @@ public class VlcPlayerActivity extends AppCompatActivity {
         mediaPlayer.setEventListener(event -> {
             switch (event.type) {
                 case MediaPlayer.Event.Buffering:
-                    float pct = event.getBuffering();
-                    runOnUiThread(() -> loadingSpinner.setVisibility(pct >= 100f ? View.GONE : View.VISIBLE));
+                    int pct = Math.round(event.getBuffering());
+                    runOnUiThread(() -> {
+                        if (pct >= 100) {
+                            bufferingCard.setVisibility(View.GONE);
+                        } else {
+                            bufferingCard.setVisibility(View.VISIBLE);
+                            bufferingText.setText("Buffering " + pct + "%");
+                        }
+                    });
                     break;
                 case MediaPlayer.Event.Playing:
                     runOnUiThread(() -> {
-                        loadingSpinner.setVisibility(View.GONE);
-                        btnPlayPause.setText("⏸ Pause");
+                        bufferingCard.setVisibility(View.GONE);
+                        btnPlayPause.setText("⏸");
                         if (pendingSeekMs > 0) {
                             mediaPlayer.setTime(pendingSeekMs);
                             pendingSeekMs = -1;
@@ -275,15 +406,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     });
                     break;
                 case MediaPlayer.Event.Paused:
-                    runOnUiThread(() -> btnPlayPause.setText("▶ Play"));
+                    runOnUiThread(() -> btnPlayPause.setText("▶"));
                     break;
                 case MediaPlayer.Event.EndReached:
                     runOnUiThread(this::finish);
                     break;
                 case MediaPlayer.Event.EncounteredError:
                     runOnUiThread(() -> {
-                        loadingSpinner.setVisibility(View.GONE);
-                        Toast.makeText(this, "Playback error. Try another quality or server.", Toast.LENGTH_LONG).show();
+                        bufferingCard.setVisibility(View.GONE);
+                        Toast.makeText(this, "Playback error. Try another quality.", Toast.LENGTH_LONG).show();
                     });
                     break;
             }
@@ -292,15 +423,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private void startPlayback(String mediaUriOrPath, long resumeMs) {
         if (mediaPlayer == null) return;
-        loadingSpinner.setVisibility(View.VISIBLE);
+        bufferingCard.setVisibility(View.VISIBLE);
+        bufferingText.setText("Buffering 0%");
         pendingSeekMs = resumeMs;
 
-        Media media;
-        if (mediaUriOrPath.startsWith("/")) {
-            media = new Media(libVLC, mediaUriOrPath);
-        } else {
-            media = new Media(libVLC, Uri.parse(mediaUriOrPath));
-        }
+        Media media = mediaUriOrPath.startsWith("/")
+                ? new Media(libVLC, mediaUriOrPath)
+                : new Media(libVLC, Uri.parse(mediaUriOrPath));
+
         media.setHWDecoderEnabled(true, false);
         media.addOption(":network-caching=2500");
         media.addOption(":http-referrer=https://jj-movies.pages.dev/");
@@ -314,7 +444,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         showOsd();
     }
 
-    // ---------- Parse master.m3u8 for Quality Levels (Preserves Separate Audio) ----------
+    // ---------- Parse HLS master.m3u8 for Quality Selector ----------
     private void fetchHlsQualitiesAsync(String masterUrl) {
         new Thread(() -> {
             try {
@@ -353,14 +483,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         String nextLine = lines.get(i + 1);
                         if (nextLine.isEmpty() || nextLine.startsWith("#")) continue;
 
-                        String label = "";
+                        String label;
                         Matcher nm = namePat.matcher(line);
                         if (nm.find()) {
                             label = nm.group(1).replace("_", " ");
                         } else {
                             Matcher rm = resPat.matcher(line);
-                            if (rm.find()) label = rm.group(1) + "p";
-                            else label = "Quality " + found.size();
+                            label = rm.find() ? (rm.group(1) + "p") : ("Quality " + found.size());
                         }
                         String absVariant = new URL(baseUrl, nextLine).toString();
                         found.add(new HlsQuality(label, line, absVariant));
@@ -373,7 +502,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         hlsAudioMediaLines.addAll(audioLines);
                         hlsQualities.clear();
                         hlsQualities.addAll(found);
-                        btnQuality.setVisibility(View.VISIBLE);
                     });
                 }
             } catch (Exception ignored) {}
@@ -381,15 +509,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void showQualityDialog() {
-        if (hlsQualities.isEmpty()) {
-            Toast.makeText(this, "Only single quality available", Toast.LENGTH_SHORT).show();
+        if (hlsQualities.size() <= 1) {
+            Toast.makeText(this, "Single quality stream (Original HD)", Toast.LENGTH_SHORT).show();
             return;
         }
         String[] labels = new String[hlsQualities.size()];
         for (int i = 0; i < hlsQualities.size(); i++) {
             labels[i] = hlsQualities.get(i).label;
         }
-
         new AlertDialog.Builder(this)
                 .setTitle("Select Video Quality")
                 .setSingleChoiceItems(labels, selectedQualityIndex, (dialog, which) -> {
@@ -397,7 +524,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     if (which == selectedQualityIndex) return;
                     selectedQualityIndex = which;
                     HlsQuality q = hlsQualities.get(which);
-                    btnQuality.setText("🎚 Quality: " + q.label);
+                    btnQuality.setText("⚙ " + q.label);
                     switchHlsQuality(q);
                 })
                 .setNegativeButton("Cancel", null)
@@ -412,9 +539,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             startPlayback(originalUrl, curPos);
             return;
         }
-
         try {
-            // Create a local master playlist with ONLY the chosen video quality + all shared audio tracks
             StringBuilder sb = new StringBuilder();
             sb.append("#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-INDEPENDENT-SEGMENTS\n");
             for (String audioLine : hlsAudioMediaLines) {
@@ -431,6 +556,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
         } catch (Exception e) {
             Toast.makeText(this, "Quality switch failed", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void showTracksMenu() {
+        String[] options = new String[]{"🔊 Audio Track", "💬 Subtitles", "⚙ Video Quality"};
+        new AlertDialog.Builder(this)
+                .setTitle("Player Tracks")
+                .setItems(options, (d, which) -> {
+                    if (which == 0) showAudioDialog();
+                    else if (which == 1) showSubtitleDialog();
+                    else showQualityDialog();
+                })
+                .show();
     }
 
     private void showAudioDialog() {
@@ -481,6 +618,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void cycleAspectRatio() {
+        if (mediaPlayer == null) return;
+        currentScaleIdx = (currentScaleIdx + 1) % scaleTypes.length;
+        mediaPlayer.setVideoScale(scaleTypes[currentScaleIdx]);
+        btnAspect.setText("⛶ " + scaleLabels[currentScaleIdx]);
+        Toast.makeText(this, "Aspect: " + scaleLabels[currentScaleIdx], Toast.LENGTH_SHORT).show();
+    }
+
     private void togglePlayPause() {
         if (mediaPlayer == null) return;
         if (mediaPlayer.isPlaying()) mediaPlayer.pause();
@@ -502,7 +647,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
         long cur = mediaPlayer.getTime();
         if (len > 0) {
             seekBar.setProgress((int) ((cur * 1000L) / len));
-            timeView.setText(formatMs(cur) + " / " + formatMs(len));
+            curTimeView.setText(formatMs(cur));
+            totalTimeView.setText(formatMs(len));
         }
     }
 
@@ -512,7 +658,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         long m = (sec % 3600) / 60;
         long s = sec % 60;
         if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
-        return String.format(Locale.US, "%02d:%02d", m, s);
+        return String.format(Locale.US, "%d:%02d", m, s);
     }
 
     private void showOsd() {
