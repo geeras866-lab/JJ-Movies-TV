@@ -61,7 +61,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean isUserSeeking = false;
     private boolean controlsVisible = true;
     private boolean audioTrackInitialized = false;
-    private boolean hasStartedPlaying = false;
+    private boolean userLockedAudio = false;
+    private int lockedAudioTrackId = -2;
     private boolean progressSeen = false;
     private boolean probeRunning = false;
     private int aspectMode = 0;
@@ -111,7 +112,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 long total = mediaPlayer.getLength();
                 long current = mediaPlayer.getTime();
                 if (total > 0) {
-                    hasStartedPlaying = true;
                     progressSeen = true;
                     clearErrorMessage();
                     seekBar.setMax((int) total);
@@ -162,22 +162,15 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 conn.setRequestProperty("Range", "bytes=0-1023");
                 int code = conn.getResponseCode();
                 String type = conn.getContentType();
-                String ranges = conn.getHeaderField("Accept-Ranges");
-                String len = conn.getHeaderField("Content-Length");
-                result = "HTTP " + code
-                    + " | " + (type != null ? type : "no content-type")
-                    + (ranges != null ? " | ranges: " + ranges : " | no Accept-Ranges")
-                    + (len != null ? " | " + len + " bytes" : "");
                 if (code != 200 && code != 206) {
-                    result = reason + " -> " + result + "\nServer is blocking/rejecting the request";
+                    result = reason + " -> HTTP " + code + "\nServer rejected stream request";
                 } else if (type != null && type.toLowerCase(Locale.US).contains("text/html")) {
-                    result = reason + " -> " + result + "\nGot a web page, not a video";
+                    result = reason + " -> Got a web page, not a video";
                 } else {
                     result = "";
                 }
             } catch (Exception e) {
-                result = reason + " -> Network error: " + e.getClass().getSimpleName()
-                    + (e.getMessage() != null ? " (" + e.getMessage() + ")" : "");
+                result = reason + " -> Network error: " + e.getClass().getSimpleName();
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -212,6 +205,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private void ensureActiveAudioTrack() {
         if (mediaPlayer == null) return;
+        if (userLockedAudio && lockedAudioTrackId != -2) {
+            if (mediaPlayer.getAudioTrack() != lockedAudioTrackId) {
+                mediaPlayer.setAudioTrack(lockedAudioTrackId);
+            }
+            audioTrackInitialized = true;
+            return;
+        }
         MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
         if (tracks != null && tracks.length > 0) {
             int cur = mediaPlayer.getAudioTrack();
@@ -222,16 +222,16 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (td == null || td.id == -1) continue;
                 if (firstValidId == -1) firstValidId = td.id;
                 String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
-                if (n.contains("truehd") || n.contains("atmos") || n.contains("eac3") || n.contains("ddp") || n.contains("ac3") || n.contains("dolby") || n.contains("5.1")) {
+                if (n.contains("atmos") || n.contains("truehd") || n.contains("dts-hd") || n.contains("dts")
+                        || n.contains("eac3") || n.contains("ddp") || n.contains("ac3")
+                        || n.contains("dolby") || n.contains("7.1") || n.contains("5.1")) {
                     bestTrackId = td.id;
                     break;
                 }
             }
 
             if (bestTrackId != -1) {
-                if (cur != bestTrackId) {
-                    mediaPlayer.setAudioTrack(bestTrackId);
-                }
+                if (cur != bestTrackId) mediaPlayer.setAudioTrack(bestTrackId);
             } else if (cur <= 0 && firstValidId != -1) {
                 mediaPlayer.setAudioTrack(firstValidId);
             }
@@ -280,9 +280,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         long hours = totalSec / 3600;
         long mins = (totalSec % 3600) / 60;
         long secs = totalSec % 60;
-        if (hours > 0) {
-            return String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs);
-        }
+        if (hours > 0) return String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs);
         return String.format(Locale.US, "%d:%02d", mins, secs);
     }
 
@@ -302,9 +300,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String formatAudioTrackLabel(String raw, int fallbackNum) {
         String cleaned = cleanRipperTags(raw);
         cleaned = cleaned.replaceAll("(?i)^jj\\s*[-:|]?\\s*", "").trim();
-        if (cleaned.isEmpty()) {
-            cleaned = "TrueHD / Dolby Audio " + fallbackNum;
-        }
+        if (cleaned.isEmpty()) cleaned = "Dolby Atmos / Surround " + fallbackNum;
         return "JJ - " + cleaned;
     }
 
@@ -315,10 +311,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         if (!safeMovie.isEmpty() && cleaned.toLowerCase(Locale.US).startsWith(safeMovie.toLowerCase(Locale.US))) {
             cleaned = cleaned.substring(safeMovie.length()).replaceAll("^[\\s\\-:|]+", "").trim();
         }
-        if (cleaned.isEmpty()) {
-            return "JJ - " + safeMovie;
-        }
-        return "JJ - " + safeMovie + " - " + cleaned;
+        return cleaned.isEmpty() ? ("JJ - " + safeMovie) : ("JJ - " + safeMovie + " - " + cleaned);
     }
 
     @Override
@@ -485,10 +478,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void initVlcEngine(long resumePositionMs) {
-        int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
+        int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : lockedAudioTrackId;
         int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
         audioTrackInitialized = false;
-        hasStartedPlaying = false;
         progressSeen = false;
         clearErrorMessage();
         handler.removeCallbacks(stuckAtZeroCheckRunnable);
@@ -505,8 +497,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
 
         ArrayList<String> options = new ArrayList<>();
-        options.add("--audio-time-stretch");
+        options.add("--aout=audiotrack");
         options.add("--audio-resampler=soxr");
+        options.add("--avcodec-hw=any");
+        options.add("--spdif");
         options.add("--network-caching=3000");
         options.add("--file-caching=1500");
         options.add("--http-reconnect");
@@ -514,6 +508,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         libVLC = new LibVLC(this, options);
         mediaPlayer = new MediaPlayer(libVLC);
+        mediaPlayer.setAudioDigitalOutputEnabled(true);
         mediaPlayer.attachViews(videoLayout, null, false, false);
 
         final long targetResume = resumePositionMs;
@@ -521,9 +516,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         mediaPlayer.setEventListener(event -> runOnUiThread(() -> {
             if (event.type == MediaPlayer.Event.Playing) {
-                hasStartedPlaying = true;
                 loadingBox.setVisibility(View.GONE);
                 btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                mediaPlayer.setVolume(100);
                 ensureActiveAudioTrack();
                 if (targetResume > 0L && !seekApplied[0]) {
                     seekApplied[0] = true;
@@ -578,9 +573,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void closeTracksPanel() {
-        if (tracksOverlay != null) {
-            tracksOverlay.setVisibility(View.GONE);
-        }
+        if (tracksOverlay != null) tracksOverlay.setVisibility(View.GONE);
         if (btnTracks != null) btnTracks.requestFocus();
         scheduleHideControls();
     }
@@ -605,6 +598,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
         int currentAudioId = mediaPlayer.getAudioTrack();
         TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1);
         audioDisable.setOnClickListener(v -> {
+            userLockedAudio = true;
+            lockedAudioTrackId = -1;
             mediaPlayer.setAudioTrack(-1);
             populateTracksColumns();
         });
@@ -621,6 +616,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 TextView row = createTrackRowView(cleanLabel, selected);
                 final int trackId = td.id;
                 row.setOnClickListener(v -> {
+                    userLockedAudio = true;
+                    lockedAudioTrackId = trackId;
                     mediaPlayer.setAudioTrack(trackId);
                     populateTracksColumns();
                 });
@@ -655,9 +652,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             }
         }
 
-        if (firstFocusTarget != null) {
-            firstFocusTarget.requestFocus();
-        }
+        if (firstFocusTarget != null) firstFocusTarget.requestFocus();
     }
 
     private void togglePlayPause() {
