@@ -312,9 +312,11 @@
 
   function isDirectMediaUrl(url) {
     if (!url) return false;
-    return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(url) ||
-      /pixeldrain\.com\/api\/file\//i.test(url) ||
-      /[?&]sig=/i.test(url);
+    var val = String(url).trim();
+    return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(val) ||
+      /\/h\/\d+\/[a-f0-9]+\//i.test(val) ||
+      /pixeldrain\.com\/api\/file\//i.test(val) ||
+      /[?&]sig=/i.test(val);
   }
 
   function normalizeEmbedUrl(rawUrl) {
@@ -428,7 +430,7 @@
       var playableUrl = "";
       var isDirect = false;
 
-      if (/^https?:\/\//i.test(chosen) && /[?&]sig=/i.test(chosen)) {
+      if (/^https?:\/\//i.test(chosen) && (/[?&]sig=/i.test(chosen) || /\/h\/\d+\/[a-f0-9]+\//i.test(chosen))) {
         playableUrl = chosen;
         isDirect = true;
       } else if (/pixeldrain\.com\/(?:u|api\/file)\//i.test(chosen) || /^[A-Za-z0-9_-]{6,20}$/.test(chosen)) {
@@ -443,12 +445,22 @@
         if (meta && meta.episodeId) qp.set("episode_id", String(meta.episodeId));
         if (meta && meta.server) qp.set("server", String(meta.server));
 
-        var tokRes = await fetch("./api/get-token?" + qp.toString(), { cache: "no-store" });
+        var tokRes = await fetch("./api/get-token?" + qp.toString(), {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "X-Requested-With": "JJMovies" }
+        });
         if (!tokRes.ok) throw new Error("Token error (" + tokRes.status + ")");
         var tokData = await tokRes.json();
         if (!tokData || !tokData.url) throw new Error("Stream URL not found");
         playableUrl = String(tokData.url).trim();
-        isDirect = (tokData.type !== "external") && isDirectMediaUrl(playableUrl);
+        if (tokData.type === "external") {
+          playableUrl = normalizeEmbedUrl(playableUrl);
+          isDirect = isDirectMediaUrl(playableUrl);
+        } else {
+          isDirect = isDirectMediaUrl(playableUrl);
+        }
       } else {
         playableUrl = normalizeEmbedUrl(chosen);
         isDirect = isDirectMediaUrl(playableUrl);
@@ -457,7 +469,7 @@
       if (isDirect) {
         if (!triggerNativeVlc(playableUrl, title)) {
           if (typeof window.openServerSelection === "function") {
-            window.openServerSelection(title, playableUrl, backupStream, "token", meta);
+            window.openServerSelection(title, playableUrl, backupStream, meta);
           } else {
             window.location.href = playableUrl;
           }
