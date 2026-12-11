@@ -510,15 +510,38 @@ jobs:
                               android:focusable="true"
                               android:src="@drawable/ic_vlc_pause" />
 
-                          <ImageButton
-                              android:id="@+id/btn_aspect"
-                              android:layout_width="44dp"
-                              android:layout_height="44dp"
+                          <LinearLayout
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
                               android:layout_alignParentEnd="true"
                               android:layout_centerVertical="true"
-                              android:background="?android:attr/selectableItemBackgroundBorderless"
-                              android:focusable="true"
-                              android:src="@drawable/ic_vlc_aspect" />
+                              android:gravity="center_vertical"
+                              android:orientation="horizontal">
+
+                              <Button
+                                  android:id="@+id/btn_quality"
+                                  android:layout_width="wrap_content"
+                                  android:layout_height="38dp"
+                                  android:layout_marginEnd="10dp"
+                                  android:background="@drawable/bg_resume_btn"
+                                  android:focusable="true"
+                                  android:minWidth="0dp"
+                                  android:paddingStart="14dp"
+                                  android:paddingEnd="14dp"
+                                  android:text="⚙ Auto"
+                                  android:textAllCaps="false"
+                                  android:textColor="#FFFFFF"
+                                  android:textSize="12sp"
+                                  android:textStyle="bold" />
+
+                              <ImageButton
+                                  android:id="@+id/btn_aspect"
+                                  android:layout_width="44dp"
+                                  android:layout_height="44dp"
+                                  android:background="?android:attr/selectableItemBackgroundBorderless"
+                                  android:focusable="true"
+                                  android:src="@drawable/ic_vlc_aspect" />
+                          </LinearLayout>
                       </RelativeLayout>
                   </LinearLayout>
               </RelativeLayout>
@@ -606,25 +629,60 @@ jobs:
                   android:background="#80000000"
                   android:clickable="true"
                   android:focusable="false"
-                  android:padding="28dp"
+                  android:padding="24dp"
                   android:visibility="gone">
 
                   <LinearLayout
                       android:id="@+id/tracks_card"
-                      android:layout_width="640dp"
+                      android:layout_width="780dp"
                       android:layout_height="wrap_content"
                       android:layout_centerInParent="true"
                       android:background="@drawable/bg_tracks_card"
                       android:clickable="true"
                       android:orientation="horizontal"
-                      android:padding="22dp">
+                      android:padding="20dp">
+
+                      <LinearLayout
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="0.85"
+                          android:orientation="vertical"
+                          android:paddingEnd="12dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginBottom="12dp"
+                              android:text="Quality"
+                              android:textColor="#FF6B00"
+                              android:textSize="17sp"
+                              android:textStyle="bold" />
+
+                          <ScrollView
+                              android:layout_width="match_parent"
+                              android:layout_height="190dp"
+                              android:scrollbars="none">
+
+                              <LinearLayout
+                                  android:id="@+id/quality_tracks_container"
+                                  android:layout_width="match_parent"
+                                  android:layout_height="wrap_content"
+                                  android:orientation="vertical" />
+                          </ScrollView>
+                      </LinearLayout>
+
+                      <View
+                          android:layout_width="1dp"
+                          android:layout_height="match_parent"
+                          android:background="#2A3142" />
 
                       <LinearLayout
                           android:layout_width="0dp"
                           android:layout_height="wrap_content"
                           android:layout_weight="1"
                           android:orientation="vertical"
-                          android:paddingEnd="14dp">
+                          android:paddingStart="12dp"
+                          android:paddingEnd="12dp">
 
                           <TextView
                               android:layout_width="wrap_content"
@@ -658,7 +716,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_weight="1"
                           android:orientation="vertical"
-                          android:paddingStart="16dp">
+                          android:paddingStart="12dp">
 
                           <TextView
                               android:layout_width="wrap_content"
@@ -1514,7 +1572,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Full Dolby Atmos/Surround Audio Support
+      - name: 4. Setup Native LibVLC Player with Full Dolby Atmos/Surround Audio + HLS Quality Support
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1541,10 +1599,18 @@ jobs:
           import org.videolan.libvlc.Media;
           import org.videolan.libvlc.MediaPlayer;
           import org.videolan.libvlc.util.VLCVideoLayout;
+          import java.io.BufferedReader;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStreamReader;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.nio.charset.StandardCharsets;
           import java.util.ArrayList;
+          import java.util.List;
           import java.util.Locale;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
 
           public class VlcPlayerActivity extends AppCompatActivity {
 
@@ -1558,11 +1624,11 @@ jobs:
               private VLCVideoLayout videoLayout;
 
               private RelativeLayout controlsOverlay, tracksOverlay, resumeOverlay;
-              private LinearLayout loadingBox, audioTracksContainer, subtitleTracksContainer;
+              private LinearLayout loadingBox, qualityTracksContainer, audioTracksContainer, subtitleTracksContainer;
               private SeekBar seekBar, subtitleSizeSeekBar;
               private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal, tvErrorBanner;
               private TextView tvResumeTitle, tvResumeSubtitle;
-              private Button btnResumeContinue, btnResumeRestart;
+              private Button btnResumeContinue, btnResumeRestart, btnQuality;
               private ImageButton btnPlayPause, btnTracks;
 
               private SharedPreferences resumePrefs;
@@ -1571,10 +1637,26 @@ jobs:
 
               private String rawVideoUrl = "";
               private String safeVideoUrl = "";
+              private String activePlaybackUrl = "";
               private String movieDisplayTitle = "JJ Movies TV";
               private int subtitleSizeIndex = 1;
               private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
               private final String[] subRelValues = { "24", "18", "14", "10" };
+
+              private static class HlsQuality {
+                  String label;
+                  String streamInfLine;
+                  String variantUrl;
+                  HlsQuality(String label, String streamInfLine, String variantUrl) {
+                      this.label = label;
+                      this.streamInfLine = streamInfLine;
+                      this.variantUrl = variantUrl;
+                  }
+              }
+
+              private final List<String> hlsAudioMediaLines = new ArrayList<>();
+              private final List<HlsQuality> hlsQualities = new ArrayList<>();
+              private int selectedQualityIndex = 0;
 
               private final Handler handler = new Handler(Looper.getMainLooper());
               private boolean isUserSeeking = false;
@@ -1708,6 +1790,116 @@ jobs:
                           }
                       });
                   }).start();
+              }
+
+              private void fetchHlsQualitiesAsync(final String masterUrl) {
+                  if (masterUrl == null || !masterUrl.toLowerCase(Locale.US).contains(".m3u8")) return;
+                  new Thread(() -> {
+                      HttpURLConnection conn = null;
+                      try {
+                          conn = (HttpURLConnection) new URL(masterUrl).openConnection();
+                          conn.setInstanceFollowRedirects(true);
+                          conn.setConnectTimeout(10000);
+                          conn.setReadTimeout(10000);
+                          conn.setRequestProperty("User-Agent", MOBILE_UA);
+                          conn.setRequestProperty("Referer", SITE_REFERRER);
+                          if (conn.getResponseCode() != 200) return;
+
+                          List<String> lines = new ArrayList<>();
+                          try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                              String line;
+                              while ((line = br.readLine()) != null) lines.add(line.trim());
+                          }
+
+                          URL baseUrl = new URL(masterUrl);
+                          List<String> audioLines = new ArrayList<>();
+                          List<HlsQuality> found = new ArrayList<>();
+                          found.add(new HlsQuality("Auto", "", masterUrl));
+
+                          Pattern uriPat = Pattern.compile("URI=\"([^\"]+)\"");
+                          Pattern namePat = Pattern.compile("NAME=\"([^\"]+)\"");
+                          Pattern resPat = Pattern.compile("RESOLUTION=\\d+x(\\d+)");
+
+                          for (int i = 0; i < lines.size(); i++) {
+                              String line = lines.get(i);
+                              if (line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")) {
+                                  Matcher m = uriPat.matcher(line);
+                                  if (m.find()) {
+                                      String absAudio = new URL(baseUrl, m.group(1)).toString();
+                                      audioLines.add(m.replaceFirst("URI=\"" + absAudio + "\""));
+                                  } else {
+                                      audioLines.add(line);
+                                  }
+                              } else if (line.startsWith("#EXT-X-STREAM-INF:") && i + 1 < lines.size()) {
+                                  String nextLine = lines.get(i + 1);
+                                  if (nextLine.isEmpty() || nextLine.startsWith("#")) continue;
+
+                                  String label;
+                                  Matcher nm = namePat.matcher(line);
+                                  if (nm.find()) {
+                                      label = nm.group(1).replace("_", " ");
+                                  } else {
+                                      Matcher rm = resPat.matcher(line);
+                                      label = rm.find() ? (rm.group(1) + "p") : ("Quality " + found.size());
+                                  }
+                                  String absVariant = new URL(baseUrl, nextLine).toString();
+                                  found.add(new HlsQuality(label, line, absVariant));
+                              }
+                          }
+
+                          if (found.size() > 1) {
+                              runOnUiThread(() -> {
+                                  hlsAudioMediaLines.clear();
+                                  hlsAudioMediaLines.addAll(audioLines);
+                                  hlsQualities.clear();
+                                  hlsQualities.addAll(found);
+                                  if (isTracksOpen()) populateTracksColumns(true);
+                              });
+                          }
+                      } catch (Exception ignored) {
+                      } finally {
+                          if (conn != null) conn.disconnect();
+                      }
+                  }).start();
+              }
+
+              private void switchHlsQuality(int index) {
+                  if (index < 0 || index >= hlsQualities.size()) return;
+                  if (index == selectedQualityIndex) {
+                      closeTracksPanel();
+                      return;
+                  }
+                  selectedQualityIndex = index;
+                  HlsQuality q = hlsQualities.get(index);
+                  if (btnQuality != null) btnQuality.setText("⚙ " + q.label);
+
+                  long curPos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
+                  closeTracksPanel();
+
+                  if ("Auto".equals(q.label)) {
+                      activePlaybackUrl = safeVideoUrl;
+                      initVlcEngine(curPos);
+                      return;
+                  }
+
+                  try {
+                      StringBuilder sb = new StringBuilder();
+                      sb.append("#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+                      for (String audioLine : hlsAudioMediaLines) {
+                          sb.append(audioLine).append("\n");
+                      }
+                      sb.append(q.streamInfLine).append("\n");
+                      sb.append(q.variantUrl).append("\n");
+
+                      File localM3u8 = new File(getCacheDir(), "jj_tv_selected_quality.m3u8");
+                      try (FileOutputStream fos = new FileOutputStream(localM3u8)) {
+                          fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                      }
+                      activePlaybackUrl = localM3u8.getAbsolutePath();
+                      initVlcEngine(curPos);
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Quality switch failed", Toast.LENGTH_SHORT).show();
+                  }
               }
 
               private String normalizeStreamTarget(String input) {
@@ -1874,6 +2066,8 @@ jobs:
                   tvTitle = findViewById(R.id.tv_video_title);
                   btnPlayPause = findViewById(R.id.btn_play_pause);
                   btnTracks = findViewById(R.id.btn_tracks);
+                  btnQuality = findViewById(R.id.btn_quality);
+                  qualityTracksContainer = findViewById(R.id.quality_tracks_container);
                   audioTracksContainer = findViewById(R.id.audio_tracks_container);
                   subtitleTracksContainer = findViewById(R.id.subtitle_tracks_container);
                   tvSubtitleSizeVal = findViewById(R.id.tv_subtitle_size_val);
@@ -1895,6 +2089,8 @@ jobs:
                   }
 
                   safeVideoUrl = normalizeStreamTarget(rawVideoUrl);
+                  activePlaybackUrl = safeVideoUrl;
+                  fetchHlsQualitiesAsync(safeVideoUrl);
 
                   SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
                   resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
@@ -1942,7 +2138,8 @@ jobs:
                   }
 
                   if (btnBack != null) btnBack.setOnClickListener(v -> finish());
-                  if (btnTracks != null) btnTracks.setOnClickListener(v -> openTracksPanel());
+                  if (btnTracks != null) btnTracks.setOnClickListener(v -> openTracksPanel(false));
+                  if (btnQuality != null) btnQuality.setOnClickListener(v -> openTracksPanel(true));
                   if (tracksOverlay != null) tracksOverlay.setOnClickListener(v -> closeTracksPanel());
                   if (btnPlayPause != null) {
                       btnPlayPause.setOnClickListener(v -> { togglePlayPause(); scheduleHideControls(); });
@@ -2078,7 +2275,10 @@ jobs:
                   }));
 
                   try {
-                      Media media = new Media(libVLC, Uri.parse(safeVideoUrl));
+                      String targetPlay = (activePlaybackUrl != null && !activePlaybackUrl.isEmpty()) ? activePlaybackUrl : safeVideoUrl;
+                      Media media = targetPlay.startsWith("/")
+                          ? new Media(libVLC, targetPlay)
+                          : new Media(libVLC, Uri.parse(targetPlay));
                       media.setHWDecoderEnabled(true, true);
                       media.addOption(":network-caching=3000");
                       media.addOption(":http-reconnect");
@@ -2095,10 +2295,10 @@ jobs:
                   }
               }
 
-              private void openTracksPanel() {
+              private void openTracksPanel(boolean focusQuality) {
                   if (tracksOverlay == null) return;
                   handler.removeCallbacks(hideControlsRunnable);
-                  populateTracksColumns();
+                  populateTracksColumns(focusQuality);
                   tracksOverlay.setVisibility(View.VISIBLE);
               }
 
@@ -2117,25 +2317,45 @@ jobs:
                   tv.setTextSize(14f);
                   tv.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
                   tv.setBackgroundResource(R.drawable.bg_track_item);
-                  tv.setPadding(24, 22, 24, 22);
+                  tv.setPadding(20, 20, 20, 20);
                   tv.setFocusable(true);
                   tv.setClickable(true);
                   return tv;
               }
 
-              private void populateTracksColumns() {
+              private void populateTracksColumns(boolean focusQuality) {
                   if (mediaPlayer == null || audioTracksContainer == null || subtitleTracksContainer == null) return;
+
+                  View firstQualityFocus = null;
+                  if (qualityTracksContainer != null) {
+                      qualityTracksContainer.removeAllViews();
+                      if (hlsQualities.size() <= 1) {
+                          TextView single = createTrackRowView("Auto (Original HD)", true);
+                          single.setOnClickListener(v -> closeTracksPanel());
+                          qualityTracksContainer.addView(single);
+                          firstQualityFocus = single;
+                      } else {
+                          for (int i = 0; i < hlsQualities.size(); i++) {
+                              final int idx = i;
+                              boolean selected = (idx == selectedQualityIndex);
+                              TextView row = createTrackRowView(hlsQualities.get(i).label, selected);
+                              row.setOnClickListener(v -> switchHlsQuality(idx));
+                              qualityTracksContainer.addView(row);
+                              if (selected || firstQualityFocus == null) firstQualityFocus = row;
+                          }
+                      }
+                  }
 
                   audioTracksContainer.removeAllViews();
                   int currentAudioId = mediaPlayer.getAudioTrack();
                   TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1);
                   audioDisable.setOnClickListener(v -> {
                       mediaPlayer.setAudioTrack(-1);
-                      populateTracksColumns();
+                      populateTracksColumns(false);
                   });
                   audioTracksContainer.addView(audioDisable);
 
-                  View firstFocusTarget = audioDisable;
+                  View firstAudioFocus = audioDisable;
                   MediaPlayer.TrackDescription[] audioTracks = mediaPlayer.getAudioTracks();
                   int aIdx = 1;
                   if (audioTracks != null) {
@@ -2147,10 +2367,10 @@ jobs:
                           final int trackId = td.id;
                           row.setOnClickListener(v -> {
                               mediaPlayer.setAudioTrack(trackId);
-                              populateTracksColumns();
+                              populateTracksColumns(false);
                           });
                           audioTracksContainer.addView(row);
-                          if (selected) firstFocusTarget = row;
+                          if (selected) firstAudioFocus = row;
                       }
                   }
 
@@ -2159,7 +2379,7 @@ jobs:
                   TextView subDisable = createTrackRowView("Disable", currentSpuId == -1);
                   subDisable.setOnClickListener(v -> {
                       mediaPlayer.setSpuTrack(-1);
-                      populateTracksColumns();
+                      populateTracksColumns(false);
                   });
                   subtitleTracksContainer.addView(subDisable);
 
@@ -2174,14 +2394,15 @@ jobs:
                           final int spuId = td.id;
                           row.setOnClickListener(v -> {
                               mediaPlayer.setSpuTrack(spuId);
-                              populateTracksColumns();
+                              populateTracksColumns(false);
                           });
                           subtitleTracksContainer.addView(row);
                       }
                   }
 
-                  if (firstFocusTarget != null) {
-                      firstFocusTarget.requestFocus();
+                  View focusTarget = focusQuality ? firstQualityFocus : firstAudioFocus;
+                  if (focusTarget != null) {
+                      focusTarget.requestFocus();
                   }
               }
 
@@ -2288,12 +2509,12 @@ jobs:
                               return true;
                           }
                           if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
+                              openTracksPanel(false);
                               return true;
                           }
                       } else {
                           if (keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel();
+                              openTracksPanel(false);
                               return true;
                           }
                           scheduleHideControls();
