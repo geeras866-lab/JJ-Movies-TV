@@ -1644,7 +1644,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with Full Dolby Atmos/Surround Audio + HLS Quality + Episodes Sync
+      - name: 4. Setup Native LibVLC Player with A/V Sync + Dolby Audio + HLS Quality + Episodes Sync
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -1754,6 +1754,7 @@ jobs:
               private final List<String> hlsAudioMediaLines = new ArrayList<>();
               private final List<HlsQuality> hlsQualities = new ArrayList<>();
               private int selectedQualityIndex = 0;
+              private int playlistToggle = 0;
 
               private final Handler handler = new Handler(Looper.getMainLooper());
               private boolean isUserSeeking = false;
@@ -2191,6 +2192,62 @@ jobs:
                   }).start();
               }
 
+              private List<String> buildAudioMediaLinesWithDefault() {
+                  if (hlsAudioMediaLines.isEmpty()) return hlsAudioMediaLines;
+
+                  int preferredIdx = -1;
+                  Pattern namePattern = Pattern.compile("NAME=\"([^\"]+)\"", Pattern.CASE_INSENSITIVE);
+                  String targetRaw = userSelectedAudioName != null ? userSelectedAudioName.trim().toLowerCase(Locale.US) : "";
+                  String targetClean = cleanRipperTags(targetRaw).toLowerCase(Locale.US);
+
+                  if (!targetRaw.isEmpty()) {
+                      for (int i = 0; i < hlsAudioMediaLines.size(); i++) {
+                          Matcher nm = namePattern.matcher(hlsAudioMediaLines.get(i));
+                          if (nm.find()) {
+                              String lineRaw = nm.group(1).trim().toLowerCase(Locale.US);
+                              String lineClean = cleanRipperTags(lineRaw).toLowerCase(Locale.US);
+                              if (lineRaw.equals(targetRaw)
+                                      || targetRaw.contains(lineRaw)
+                                      || lineRaw.contains(targetRaw)
+                                      || (!targetClean.isEmpty() && !lineClean.isEmpty()
+                                          && (lineClean.equals(targetClean)
+                                              || targetClean.contains(lineClean)
+                                              || lineClean.contains(targetClean)))) {
+                                  preferredIdx = i;
+                                  break;
+                              }
+                          }
+                      }
+                  }
+
+                  if (preferredIdx < 0 && userSelectedAudioIndex >= 0 && userSelectedAudioIndex < hlsAudioMediaLines.size()) {
+                      preferredIdx = userSelectedAudioIndex;
+                  }
+
+                  if (preferredIdx < 0) return hlsAudioMediaLines;
+
+                  List<String> updated = new ArrayList<>(hlsAudioMediaLines.size());
+                  for (int i = 0; i < hlsAudioMediaLines.size(); i++) {
+                      String line = hlsAudioMediaLines.get(i);
+                      boolean isPref = (i == preferredIdx);
+                      String defVal = isPref ? "DEFAULT=YES" : "DEFAULT=NO";
+                      String autoVal = isPref ? "AUTOSELECT=YES" : "AUTOSELECT=NO";
+
+                      if (line.toUpperCase(Locale.US).contains("DEFAULT=")) {
+                          line = line.replaceAll("(?i)DEFAULT=(YES|NO)", defVal);
+                      } else {
+                          line = line + "," + defVal;
+                      }
+                      if (line.toUpperCase(Locale.US).contains("AUTOSELECT=")) {
+                          line = line.replaceAll("(?i)AUTOSELECT=(YES|NO)", autoVal);
+                      } else {
+                          line = line + "," + autoVal;
+                      }
+                      updated.add(line);
+                  }
+                  return updated;
+              }
+
               private void switchHlsQuality(int index) {
                   if (index < 0 || index >= hlsQualities.size()) return;
                   if (index == selectedQualityIndex) {
@@ -2203,22 +2260,34 @@ jobs:
                   long curPos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
                   closeTracksPanel();
 
-                  if (q.isAuto) {
+                  boolean hasCustomAudio = !userDisabledAudio && (userSelectedAudioIndex >= 0 || !userSelectedAudioName.isEmpty());
+                  if (q.isAuto && !hasCustomAudio) {
                       activePlaybackUrl = safeVideoUrl;
                       initVlcEngine(curPos);
                       return;
                   }
 
                   try {
+                      List<String> audioLines = buildAudioMediaLinesWithDefault();
                       StringBuilder sb = new StringBuilder();
                       sb.append("#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-INDEPENDENT-SEGMENTS\n");
-                      for (String audioLine : hlsAudioMediaLines) {
+                      for (String audioLine : audioLines) {
                           sb.append(audioLine).append("\n");
                       }
-                      sb.append(q.streamInfLine).append("\n");
-                      sb.append(q.variantUrl).append("\n");
+                      if (q.isAuto) {
+                          for (HlsQuality item : hlsQualities) {
+                              if (!item.isAuto && item.streamInfLine != null && !item.streamInfLine.isEmpty()) {
+                                  sb.append(item.streamInfLine).append("\n");
+                                  sb.append(item.variantUrl).append("\n");
+                              }
+                          }
+                      } else {
+                          sb.append(q.streamInfLine).append("\n");
+                          sb.append(q.variantUrl).append("\n");
+                      }
 
-                      File localM3u8 = new File(getCacheDir(), "jj_tv_selected_quality.m3u8");
+                      playlistToggle = (playlistToggle + 1) % 2;
+                      File localM3u8 = new File(getCacheDir(), "jj_tv_selected_quality_" + playlistToggle + ".m3u8");
                       try (FileOutputStream fos = new FileOutputStream(localM3u8)) {
                           fos.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                       }
@@ -2289,6 +2358,7 @@ jobs:
 
                   if (targetId != -1 && cur != targetId) {
                       mediaPlayer.setAudioTrack(targetId);
+                      mediaPlayer.setAudioDelay(0L);
                   }
                   audioTrackInitialized = true;
               }
@@ -2583,8 +2653,11 @@ jobs:
                   options.add("--audio-resampler=soxr");
                   options.add("--avcodec-hw=any");
                   options.add("--spdif");
-                  options.add("--network-caching=3000");
-                  options.add("--file-caching=1500");
+                  options.add("--audio-time-stretch");
+                  options.add("--clock-jitter=0");
+                  options.add("--clock-synchro=0");
+                  options.add("--network-caching=1500");
+                  options.add("--file-caching=800");
                   options.add("--http-reconnect");
                   options.add("--freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
 
@@ -2605,11 +2678,10 @@ jobs:
                           if (!userDisabledAudio) {
                               ensureActiveAudioTrack();
                           }
-                          if (targetResume > 0L && !seekApplied[0]) {
+                          if (targetResume > 2000L && !seekApplied[0]) {
                               seekApplied[0] = true;
-                              mediaPlayer.setTime(targetResume);
-                              if (!userDisabledAudio) {
-                                  ensureActiveAudioTrack();
+                              if (Math.abs(mediaPlayer.getTime() - targetResume) > 5000L) {
+                                  mediaPlayer.setTime(targetResume);
                               }
                               if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
                           }
@@ -2649,11 +2721,17 @@ jobs:
                           ? new Media(libVLC, targetPlay)
                           : new Media(libVLC, Uri.parse(targetPlay));
                       media.setHWDecoderEnabled(true, true);
-                      media.addOption(":network-caching=3000");
+                      media.addOption(":network-caching=1500");
+                      media.addOption(":file-caching=800");
+                      media.addOption(":clock-jitter=0");
+                      media.addOption(":clock-synchro=0");
                       media.addOption(":http-reconnect");
                       media.addOption(":http-user-agent=" + MOBILE_UA);
                       media.addOption(":http-referrer=" + SITE_REFERRER);
                       media.addOption(":freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
+                      if (resumePositionMs > 2000L) {
+                          media.addOption(String.format(Locale.US, ":start-time=%.2f", resumePositionMs / 1000.0f));
+                      }
                       mediaPlayer.setMedia(media);
                       media.release();
 
@@ -2744,6 +2822,7 @@ jobs:
                               userSelectedAudioName = rawTrackName;
                               userSelectedAudioIndex = trackPos;
                               mediaPlayer.setAudioTrack(trackId);
+                              mediaPlayer.setAudioDelay(0L);
                               populateTracksColumns();
                           });
                           audioTracksContainer.addView(row);
