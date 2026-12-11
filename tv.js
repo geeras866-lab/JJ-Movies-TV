@@ -58,7 +58,6 @@
     }, 2200);
   }
 
-  // ---------- TV App Update & Maintenance Check (TV Only) ----------
   function getTvVersionCode() {
     try {
       if (window.AndroidTV && typeof window.AndroidTV.getAppVersionCode === "function") {
@@ -407,8 +406,35 @@
     setTvFocus(closeBtn);
   }
 
-  function triggerNativeVlc(url, title) {
+  function syncSeriesEpisodesToNative(seriesTitle, episodesList, currentEpisodeId) {
+    if (!Array.isArray(episodesList) || !episodesList.length) return;
+    try {
+      var compact = episodesList
+        .filter(function (e) { return e && (e.stream_url_1 || e.stream_url_2); })
+        .map(function (e) {
+          return {
+            id: String(e.id || ""),
+            season: Number(e.season_number) || 1,
+            episode: Number(e.episode_number) || 1,
+            title: String(e.title || ""),
+            stream1: String(e.stream_url_1 || ""),
+            stream2: String(e.stream_url_2 || "")
+          };
+        });
+      var jsonStr = JSON.stringify(compact);
+      if (window.AndroidVlc && typeof window.AndroidVlc.setSeriesEpisodes === "function") {
+        window.AndroidVlc.setSeriesEpisodes(String(seriesTitle || ""), jsonStr, String(currentEpisodeId || ""));
+      } else if (window.AndroidTV && typeof window.AndroidTV.setSeriesEpisodes === "function") {
+        window.AndroidTV.setSeriesEpisodes(String(seriesTitle || ""), jsonStr, String(currentEpisodeId || ""));
+      }
+    } catch (e) {}
+  }
+
+  function triggerNativeVlc(url, title, seriesMeta) {
     if (window.AndroidVlc && typeof window.AndroidVlc.playVideo === "function") {
+      if (seriesMeta && seriesMeta.seriesTitle && Array.isArray(seriesMeta.episodes) && seriesMeta.episodes.length) {
+        syncSeriesEpisodesToNative(seriesMeta.seriesTitle, seriesMeta.episodes, seriesMeta.episodeId || "");
+      }
       window.AndroidVlc.playVideo(String(url), String(title || "JJ Movies TV"));
       return true;
     }
@@ -467,7 +493,7 @@
       }
 
       if (isDirect) {
-        if (!triggerNativeVlc(playableUrl, title)) {
+        if (!triggerNativeVlc(playableUrl, title, meta)) {
           if (typeof window.openServerSelection === "function") {
             window.openServerSelection(title, playableUrl, backupStream, meta);
           } else {
@@ -484,7 +510,7 @@
         var nextServer = (meta && meta.server === "2") ? "1" : "2";
         var nextMeta = Object.assign({}, meta || {}, { server: nextServer });
         resolveAndPlayInVlc(title, backupStream, "", nextMeta);
-      } else if (/^https?:\/\//i.test(chosen) && !triggerNativeVlc(chosen, title)) {
+      } else if (/^https?:\/\//i.test(chosen) && !triggerNativeVlc(chosen, title, meta)) {
         openTvEmbedPlayer(title, normalizeEmbedUrl(chosen), "", meta);
       } else {
         showTvToast("Stream Error: " + (err && err.message ? err.message : "Failed"));
@@ -804,7 +830,6 @@
       rowsContainer.appendChild(catBar);
     }
 
-    // #1 Main Spotlight: Dolby 5.1 Surround Audio right below Hero
     if (dolbyAll.length) {
       rowsContainer.appendChild(buildRowElement("🔊 Dolby 5.1 Surround Theatre", dolbyAll, false, true));
     }
@@ -1124,6 +1149,8 @@
         return;
       }
 
+      syncSeriesEpisodesToNative(movie.title, eps, "");
+
       var seasons = [];
       eps.forEach(function (e) {
         var s = Number(e.season_number) || 1;
@@ -1164,7 +1191,13 @@
             var ep = eps.find(function (x) { return String(x.id) === epBtn.getAttribute("data-epid"); });
             if (!ep) return;
             var label = movie.title + " • S" + activeSeason + " E" + ep.episode_number;
-            resolveAndPlayInVlc(label, ep.stream_url_1, ep.stream_url_2, { id: movie.id, episodeId: ep.id, server: "1" });
+            resolveAndPlayInVlc(label, ep.stream_url_1, ep.stream_url_2, {
+              id: movie.id,
+              episodeId: ep.id,
+              server: "1",
+              seriesTitle: movie.title,
+              episodes: eps
+            });
           });
         });
       }
@@ -1206,7 +1239,6 @@
     });
   }
 
-  // ---------- Strict Row-by-Row TV Remote Navigation ----------
   function setTvFocus(el) {
     if (!el) return;
     document.querySelectorAll(".tv-focused").forEach(function (prev) {
