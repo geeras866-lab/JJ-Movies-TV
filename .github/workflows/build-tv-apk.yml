@@ -510,38 +510,15 @@ jobs:
                               android:focusable="true"
                               android:src="@drawable/ic_vlc_pause" />
 
-                          <LinearLayout
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
+                          <ImageButton
+                              android:id="@+id/btn_aspect"
+                              android:layout_width="44dp"
+                              android:layout_height="44dp"
                               android:layout_alignParentEnd="true"
                               android:layout_centerVertical="true"
-                              android:gravity="center_vertical"
-                              android:orientation="horizontal">
-
-                              <Button
-                                  android:id="@+id/btn_quality"
-                                  android:layout_width="wrap_content"
-                                  android:layout_height="38dp"
-                                  android:layout_marginEnd="10dp"
-                                  android:background="@drawable/bg_resume_btn"
-                                  android:focusable="true"
-                                  android:minWidth="0dp"
-                                  android:paddingStart="14dp"
-                                  android:paddingEnd="14dp"
-                                  android:text="⚙ Auto"
-                                  android:textAllCaps="false"
-                                  android:textColor="#FFFFFF"
-                                  android:textSize="12sp"
-                                  android:textStyle="bold" />
-
-                              <ImageButton
-                                  android:id="@+id/btn_aspect"
-                                  android:layout_width="44dp"
-                                  android:layout_height="44dp"
-                                  android:background="?android:attr/selectableItemBackgroundBorderless"
-                                  android:focusable="true"
-                                  android:src="@drawable/ic_vlc_aspect" />
-                          </LinearLayout>
+                              android:background="?android:attr/selectableItemBackgroundBorderless"
+                              android:focusable="true"
+                              android:src="@drawable/ic_vlc_aspect" />
                       </RelativeLayout>
                   </LinearLayout>
               </RelativeLayout>
@@ -634,7 +611,7 @@ jobs:
 
                   <LinearLayout
                       android:id="@+id/tracks_card"
-                      android:layout_width="780dp"
+                      android:layout_width="820dp"
                       android:layout_height="wrap_content"
                       android:layout_centerInParent="true"
                       android:background="@drawable/bg_tracks_card"
@@ -645,7 +622,7 @@ jobs:
                       <LinearLayout
                           android:layout_width="0dp"
                           android:layout_height="wrap_content"
-                          android:layout_weight="0.85"
+                          android:layout_weight="1.05"
                           android:orientation="vertical"
                           android:paddingEnd="12dp">
 
@@ -660,7 +637,7 @@ jobs:
 
                           <ScrollView
                               android:layout_width="match_parent"
-                              android:layout_height="190dp"
+                              android:layout_height="210dp"
                               android:scrollbars="none">
 
                               <LinearLayout
@@ -695,7 +672,7 @@ jobs:
 
                           <ScrollView
                               android:layout_width="match_parent"
-                              android:layout_height="190dp"
+                              android:layout_height="210dp"
                               android:scrollbars="none">
 
                               <LinearLayout
@@ -729,7 +706,7 @@ jobs:
 
                           <ScrollView
                               android:layout_width="match_parent"
-                              android:layout_height="135dp"
+                              android:layout_height="145dp"
                               android:scrollbars="none">
 
                               <LinearLayout
@@ -1607,8 +1584,10 @@ jobs:
           import java.net.URL;
           import java.nio.charset.StandardCharsets;
           import java.util.ArrayList;
+          import java.util.HashSet;
           import java.util.List;
           import java.util.Locale;
+          import java.util.Set;
           import java.util.regex.Matcher;
           import java.util.regex.Pattern;
 
@@ -1628,7 +1607,7 @@ jobs:
               private SeekBar seekBar, subtitleSizeSeekBar;
               private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal, tvErrorBanner;
               private TextView tvResumeTitle, tvResumeSubtitle;
-              private Button btnResumeContinue, btnResumeRestart, btnQuality;
+              private Button btnResumeContinue, btnResumeRestart;
               private ImageButton btnPlayPause, btnTracks;
 
               private SharedPreferences resumePrefs;
@@ -1647,10 +1626,12 @@ jobs:
                   String label;
                   String streamInfLine;
                   String variantUrl;
-                  HlsQuality(String label, String streamInfLine, String variantUrl) {
+                  boolean isAuto;
+                  HlsQuality(String label, String streamInfLine, String variantUrl, boolean isAuto) {
                       this.label = label;
                       this.streamInfLine = streamInfLine;
                       this.variantUrl = variantUrl;
+                      this.isAuto = isAuto;
                   }
               }
 
@@ -1662,6 +1643,7 @@ jobs:
               private boolean isUserSeeking = false;
               private boolean controlsVisible = true;
               private boolean audioTrackInitialized = false;
+              private boolean userDisabledAudio = false;
               private boolean hasStartedPlaying = false;
               private boolean progressSeen = false;
               private boolean probeRunning = false;
@@ -1721,7 +1703,7 @@ jobs:
                               tvTotalTime.setText(formatTime(total));
                               saveCurrentProgress(current, total);
                           }
-                          if (!audioTrackInitialized && mediaPlayer.isPlaying()) {
+                          if (!userDisabledAudio && mediaPlayer.isPlaying() && (!audioTrackInitialized || mediaPlayer.getAudioTrack() <= 0)) {
                               ensureActiveAudioTrack();
                           }
                       }
@@ -1816,7 +1798,8 @@ jobs:
                           URL baseUrl = new URL(masterUrl);
                           List<String> audioLines = new ArrayList<>();
                           List<HlsQuality> found = new ArrayList<>();
-                          found.add(new HlsQuality("Auto", "", masterUrl));
+                          Set<String> seenLabels = new HashSet<>();
+                          found.add(new HlsQuality("Auto (Recommended)", "", masterUrl, true));
 
                           Pattern uriPat = Pattern.compile("URI=\"([^\"]+)\"");
                           Pattern namePat = Pattern.compile("NAME=\"([^\"]+)\"");
@@ -1841,18 +1824,22 @@ jobs:
                                   if (rm.find()) {
                                       int w = Integer.parseInt(rm.group(1));
                                       int h = Integer.parseInt(rm.group(2));
-                                      if (w >= 3800 || h >= 2100) label = "4K";
-                                      else if (w >= 1900 || h >= 1000) label = "1080p";
-                                      else if (w >= 1200 || h >= 700) label = "720p";
-                                      else if (w >= 800 || h >= 450) label = "480p";
-                                      else if (w >= 600 || h >= 330) label = "360p";
-                                      else label = "240p";
+                                      if (w >= 3800 || h >= 2100) label = "4K UHD (Up to 2160p)";
+                                      else if (w >= 1900 || h >= 1000) label = "Full HD (Up to 1080p)";
+                                      else if (w >= 1200 || h >= 700) label = "HD (Up to 720p)";
+                                      else if (w >= 800 || h >= 450) label = "SD (Up to 480p)";
+                                      else if (w >= 600 || h >= 330) label = "Data Saver (Up to 360p)";
+                                      else label = "Low (Up to 240p)";
                                   } else {
                                       Matcher nm = namePat.matcher(line);
                                       label = nm.find() ? nm.group(1).replace("_", " ") : ("Quality " + found.size());
                                   }
+
+                                  if (seenLabels.contains(label)) continue;
+                                  seenLabels.add(label);
+
                                   String absVariant = new URL(baseUrl, nextLine).toString();
-                                  found.add(new HlsQuality(label, line, absVariant));
+                                  found.add(new HlsQuality(label, line, absVariant, false));
                               }
                           }
 
@@ -1862,7 +1849,7 @@ jobs:
                                   hlsAudioMediaLines.addAll(audioLines);
                                   hlsQualities.clear();
                                   hlsQualities.addAll(found);
-                                  if (isTracksOpen()) populateTracksColumns(true);
+                                  if (isTracksOpen()) populateTracksColumns();
                               });
                           }
                       } catch (Exception ignored) {
@@ -1880,12 +1867,11 @@ jobs:
                   }
                   selectedQualityIndex = index;
                   HlsQuality q = hlsQualities.get(index);
-                  if (btnQuality != null) btnQuality.setText("⚙ " + q.label);
 
                   long curPos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
                   closeTracksPanel();
 
-                  if ("Auto".equals(q.label)) {
+                  if (q.isAuto) {
                       activePlaybackUrl = safeVideoUrl;
                       initVlcEngine(curPos);
                       return;
@@ -1931,7 +1917,7 @@ jobs:
               }
 
               private void ensureActiveAudioTrack() {
-                  if (mediaPlayer == null) return;
+                  if (mediaPlayer == null || userDisabledAudio) return;
                   MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
                   if (tracks != null && tracks.length > 0) {
                       int cur = mediaPlayer.getAudioTrack();
@@ -2075,7 +2061,6 @@ jobs:
                   tvTitle = findViewById(R.id.tv_video_title);
                   btnPlayPause = findViewById(R.id.btn_play_pause);
                   btnTracks = findViewById(R.id.btn_tracks);
-                  btnQuality = findViewById(R.id.btn_quality);
                   qualityTracksContainer = findViewById(R.id.quality_tracks_container);
                   audioTracksContainer = findViewById(R.id.audio_tracks_container);
                   subtitleTracksContainer = findViewById(R.id.subtitle_tracks_container);
@@ -2147,8 +2132,7 @@ jobs:
                   }
 
                   if (btnBack != null) btnBack.setOnClickListener(v -> finish());
-                  if (btnTracks != null) btnTracks.setOnClickListener(v -> openTracksPanel(false));
-                  if (btnQuality != null) btnQuality.setOnClickListener(v -> openTracksPanel(true));
+                  if (btnTracks != null) btnTracks.setOnClickListener(v -> openTracksPanel());
                   if (tracksOverlay != null) tracksOverlay.setOnClickListener(v -> closeTracksPanel());
                   if (btnPlayPause != null) {
                       btnPlayPause.setOnClickListener(v -> { togglePlayPause(); scheduleHideControls(); });
@@ -2255,11 +2239,26 @@ jobs:
                           loadingBox.setVisibility(View.GONE);
                           btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
                           mediaPlayer.setVolume(100);
-                          ensureActiveAudioTrack();
+                          if (!userDisabledAudio) {
+                              ensureActiveAudioTrack();
+                          }
                           if (targetResume > 0L && !seekApplied[0]) {
                               seekApplied[0] = true;
                               mediaPlayer.setTime(targetResume);
-                              if (prevAudio != -2) mediaPlayer.setAudioTrack(prevAudio);
+                              if (!userDisabledAudio && prevAudio > 0) {
+                                  MediaPlayer.TrackDescription[] curTracks = mediaPlayer.getAudioTracks();
+                                  boolean exists = false;
+                                  if (curTracks != null) {
+                                      for (MediaPlayer.TrackDescription td : curTracks) {
+                                          if (td != null && td.id == prevAudio) {
+                                              exists = true;
+                                              break;
+                                          }
+                                      }
+                                  }
+                                  if (exists) mediaPlayer.setAudioTrack(prevAudio);
+                                  else ensureActiveAudioTrack();
+                              }
                               if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
                           }
                           scheduleHideControls();
@@ -2304,10 +2303,10 @@ jobs:
                   }
               }
 
-              private void openTracksPanel(boolean focusQuality) {
+              private void openTracksPanel() {
                   if (tracksOverlay == null) return;
                   handler.removeCallbacks(hideControlsRunnable);
-                  populateTracksColumns(focusQuality);
+                  populateTracksColumns();
                   tracksOverlay.setVisibility(View.VISIBLE);
               }
 
@@ -2332,7 +2331,7 @@ jobs:
                   return tv;
               }
 
-              private void populateTracksColumns(boolean focusQuality) {
+              private void populateTracksColumns() {
                   if (mediaPlayer == null || audioTracksContainer == null || subtitleTracksContainer == null) return;
 
                   View firstQualityFocus = null;
@@ -2359,8 +2358,9 @@ jobs:
                   int currentAudioId = mediaPlayer.getAudioTrack();
                   TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1);
                   audioDisable.setOnClickListener(v -> {
+                      userDisabledAudio = true;
                       mediaPlayer.setAudioTrack(-1);
-                      populateTracksColumns(false);
+                      populateTracksColumns();
                   });
                   audioTracksContainer.addView(audioDisable);
 
@@ -2375,8 +2375,9 @@ jobs:
                           TextView row = createTrackRowView(cleanLabel, selected);
                           final int trackId = td.id;
                           row.setOnClickListener(v -> {
+                              userDisabledAudio = false;
                               mediaPlayer.setAudioTrack(trackId);
-                              populateTracksColumns(false);
+                              populateTracksColumns();
                           });
                           audioTracksContainer.addView(row);
                           if (selected) firstAudioFocus = row;
@@ -2388,7 +2389,7 @@ jobs:
                   TextView subDisable = createTrackRowView("Disable", currentSpuId == -1);
                   subDisable.setOnClickListener(v -> {
                       mediaPlayer.setSpuTrack(-1);
-                      populateTracksColumns(false);
+                      populateTracksColumns();
                   });
                   subtitleTracksContainer.addView(subDisable);
 
@@ -2403,13 +2404,13 @@ jobs:
                           final int spuId = td.id;
                           row.setOnClickListener(v -> {
                               mediaPlayer.setSpuTrack(spuId);
-                              populateTracksColumns(false);
+                              populateTracksColumns();
                           });
                           subtitleTracksContainer.addView(row);
                       }
                   }
 
-                  View focusTarget = focusQuality ? firstQualityFocus : firstAudioFocus;
+                  View focusTarget = firstQualityFocus != null ? firstQualityFocus : firstAudioFocus;
                   if (focusTarget != null) {
                       focusTarget.requestFocus();
                   }
@@ -2518,12 +2519,12 @@ jobs:
                               return true;
                           }
                           if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel(false);
+                              openTracksPanel();
                               return true;
                           }
                       } else {
                           if (keyCode == KeyEvent.KEYCODE_MENU) {
-                              openTracksPanel(false);
+                              openTracksPanel();
                               return true;
                           }
                           scheduleHideControls();
