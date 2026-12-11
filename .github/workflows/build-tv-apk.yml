@@ -1760,6 +1760,8 @@ jobs:
               private boolean controlsVisible = true;
               private boolean audioTrackInitialized = false;
               private boolean userDisabledAudio = false;
+              private String userSelectedAudioName = "";
+              private int userSelectedAudioIndex = -1;
               private boolean hasStartedPlaying = false;
               private boolean progressSeen = false;
               private boolean probeRunning = false;
@@ -2249,32 +2251,46 @@ jobs:
               private void ensureActiveAudioTrack() {
                   if (mediaPlayer == null || userDisabledAudio) return;
                   MediaPlayer.TrackDescription[] tracks = mediaPlayer.getAudioTracks();
-                  if (tracks != null && tracks.length > 0) {
-                      int cur = mediaPlayer.getAudioTrack();
-                      int bestTrackId = -1;
-                      int firstValidId = -1;
+                  if (tracks == null || tracks.length == 0) return;
 
-                      for (MediaPlayer.TrackDescription td : tracks) {
-                          if (td == null || td.id == -1) continue;
-                          if (firstValidId == -1) firstValidId = td.id;
-                          String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
-                          if (n.contains("atmos") || n.contains("truehd") || n.contains("dts-hd") || n.contains("dts")
-                                  || n.contains("eac3") || n.contains("ddp") || n.contains("ac3")
-                                  || n.contains("dolby") || n.contains("7.1") || n.contains("5.1")) {
-                              bestTrackId = td.id;
-                              break;
-                          }
+                  int cur = mediaPlayer.getAudioTrack();
+                  int validIdx = 0;
+                  int matchedByName = -1;
+                  int matchedByIndex = -1;
+                  int bestDolbyId = -1;
+                  int firstValidId = -1;
+
+                  for (MediaPlayer.TrackDescription td : tracks) {
+                      if (td == null || td.id == -1) continue;
+                      if (firstValidId == -1) firstValidId = td.id;
+
+                      String rawName = td.name != null ? td.name.trim() : "";
+                      if (!userSelectedAudioName.isEmpty() && rawName.equalsIgnoreCase(userSelectedAudioName)) {
+                          matchedByName = td.id;
+                      }
+                      if (userSelectedAudioIndex >= 0 && validIdx == userSelectedAudioIndex) {
+                          matchedByIndex = td.id;
                       }
 
-                      if (bestTrackId != -1) {
-                          if (cur != bestTrackId) {
-                              mediaPlayer.setAudioTrack(bestTrackId);
-                          }
-                      } else if (cur <= 0 && firstValidId != -1) {
-                          mediaPlayer.setAudioTrack(firstValidId);
+                      String n = rawName.toLowerCase(Locale.US);
+                      if (bestDolbyId == -1 && (n.contains("atmos") || n.contains("truehd") || n.contains("dts-hd") || n.contains("dts")
+                              || n.contains("eac3") || n.contains("ddp") || n.contains("ac3")
+                              || n.contains("dolby") || n.contains("7.1") || n.contains("5.1"))) {
+                          bestDolbyId = td.id;
                       }
-                      audioTrackInitialized = true;
+                      validIdx++;
                   }
+
+                  int targetId = -1;
+                  if (matchedByName != -1) targetId = matchedByName;
+                  else if (matchedByIndex != -1) targetId = matchedByIndex;
+                  else if (bestDolbyId != -1) targetId = bestDolbyId;
+                  else targetId = firstValidId;
+
+                  if (targetId != -1 && cur != targetId) {
+                      mediaPlayer.setAudioTrack(targetId);
+                  }
+                  audioTrackInitialized = true;
               }
 
               private boolean isTracksOpen() {
@@ -2544,7 +2560,6 @@ jobs:
               }
 
               private void initVlcEngine(long resumePositionMs) {
-                  int prevAudio = mediaPlayer != null ? mediaPlayer.getAudioTrack() : -2;
                   int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
                   audioTrackInitialized = false;
                   hasStartedPlaying = false;
@@ -2593,19 +2608,8 @@ jobs:
                           if (targetResume > 0L && !seekApplied[0]) {
                               seekApplied[0] = true;
                               mediaPlayer.setTime(targetResume);
-                              if (!userDisabledAudio && prevAudio > 0) {
-                                  MediaPlayer.TrackDescription[] curTracks = mediaPlayer.getAudioTracks();
-                                  boolean exists = false;
-                                  if (curTracks != null) {
-                                      for (MediaPlayer.TrackDescription td : curTracks) {
-                                          if (td != null && td.id == prevAudio) {
-                                              exists = true;
-                                              break;
-                                          }
-                                      }
-                                  }
-                                  if (exists) mediaPlayer.setAudioTrack(prevAudio);
-                                  else ensureActiveAudioTrack();
+                              if (!userDisabledAudio) {
+                                  ensureActiveAudioTrack();
                               }
                               if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
                           }
@@ -2716,6 +2720,8 @@ jobs:
                   TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1);
                   audioDisable.setOnClickListener(v -> {
                       userDisabledAudio = true;
+                      userSelectedAudioName = "";
+                      userSelectedAudioIndex = -1;
                       mediaPlayer.setAudioTrack(-1);
                       populateTracksColumns();
                   });
@@ -2727,12 +2733,16 @@ jobs:
                   if (audioTracks != null) {
                       for (MediaPlayer.TrackDescription td : audioTracks) {
                           if (td.id == -1) continue;
+                          final int trackPos = aIdx - 1;
+                          final String rawTrackName = td.name != null ? td.name.trim() : "";
                           String cleanLabel = formatAudioTrackLabel(td.name, aIdx++);
                           boolean selected = (td.id == currentAudioId);
                           TextView row = createTrackRowView(cleanLabel, selected);
                           final int trackId = td.id;
                           row.setOnClickListener(v -> {
                               userDisabledAudio = false;
+                              userSelectedAudioName = rawTrackName;
+                              userSelectedAudioIndex = trackPos;
                               mediaPlayer.setAudioTrack(trackId);
                               populateTracksColumns();
                           });
