@@ -1760,6 +1760,7 @@ jobs:
                           conn.setReadTimeout(8000);
                           conn.setRequestProperty("User-Agent", MOBILE_UA);
                           conn.setRequestProperty("Referer", SITE_REFERRER);
+                          conn.setRequestProperty("Accept", "*/*");
                           conn.setRequestProperty("Range", "bytes=0-1023");
                           int code = conn.getResponseCode();
                           String type = conn.getContentType();
@@ -1803,6 +1804,7 @@ jobs:
                           conn.setReadTimeout(10000);
                           conn.setRequestProperty("User-Agent", MOBILE_UA);
                           conn.setRequestProperty("Referer", SITE_REFERRER);
+                          conn.setRequestProperty("Accept", "*/*");
                           if (conn.getResponseCode() != 200) return;
 
                           List<String> lines = new ArrayList<>();
