@@ -1644,7 +1644,7 @@ jobs:
           }
           EOF
 
-      - name: 4. Setup Native LibVLC Player with A/V Sync + Dolby Audio + HLS Quality + Episodes Sync
+      - name: 4. Setup Native LibVLC Player with Clean A/V Sync + HLS Quality + Episodes Sync
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
           package com.jjmovies.tv;
@@ -2650,20 +2650,15 @@ jobs:
 
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--aout=audiotrack");
-                  options.add("--audio-resampler=soxr");
                   options.add("--avcodec-hw=any");
-                  options.add("--spdif");
                   options.add("--audio-time-stretch");
-                  options.add("--clock-jitter=0");
-                  options.add("--clock-synchro=0");
-                  options.add("--network-caching=1500");
-                  options.add("--file-caching=800");
+                  options.add("--network-caching=2000");
+                  options.add("--file-caching=1000");
                   options.add("--http-reconnect");
                   options.add("--freetype-rel-fontsize=" + subRelValues[subtitleSizeIndex]);
 
                   libVLC = new LibVLC(this, options);
                   mediaPlayer = new MediaPlayer(libVLC);
-                  mediaPlayer.setAudioDigitalOutputEnabled(true);
                   mediaPlayer.attachViews(videoLayout, null, false, false);
 
                   final long targetResume = resumePositionMs;
@@ -2680,10 +2675,17 @@ jobs:
                           }
                           if (targetResume > 2000L && !seekApplied[0]) {
                               seekApplied[0] = true;
-                              if (Math.abs(mediaPlayer.getTime() - targetResume) > 5000L) {
-                                  mediaPlayer.setTime(targetResume);
-                              }
-                              if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
+                              handler.postDelayed(() -> {
+                                  if (mediaPlayer != null && !isFinishing()) {
+                                      long syncPos = Math.abs(mediaPlayer.getTime() - targetResume) > 3000L
+                                              ? targetResume
+                                              : mediaPlayer.getTime();
+                                      mediaPlayer.setTime(syncPos);
+                                      mediaPlayer.setAudioDelay(0L);
+                                      if (!userDisabledAudio) ensureActiveAudioTrack();
+                                      if (prevSpu != -2) mediaPlayer.setSpuTrack(prevSpu);
+                                  }
+                              }, 350);
                           }
                           scheduleHideControls();
                       } else if (event.type == MediaPlayer.Event.Paused) {
@@ -2721,10 +2723,8 @@ jobs:
                           ? new Media(libVLC, targetPlay)
                           : new Media(libVLC, Uri.parse(targetPlay));
                       media.setHWDecoderEnabled(true, true);
-                      media.addOption(":network-caching=1500");
-                      media.addOption(":file-caching=800");
-                      media.addOption(":clock-jitter=0");
-                      media.addOption(":clock-synchro=0");
+                      media.addOption(":network-caching=2000");
+                      media.addOption(":file-caching=1000");
                       media.addOption(":http-reconnect");
                       media.addOption(":http-user-agent=" + MOBILE_UA);
                       media.addOption(":http-referrer=" + SITE_REFERRER);
