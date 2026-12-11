@@ -1820,7 +1820,7 @@ jobs:
 
                           Pattern uriPat = Pattern.compile("URI=\"([^\"]+)\"");
                           Pattern namePat = Pattern.compile("NAME=\"([^\"]+)\"");
-                          Pattern resPat = Pattern.compile("RESOLUTION=\\d+x(\\d+)");
+                          Pattern resPat = Pattern.compile("RESOLUTION=(\\d+)x(\\d+)");
 
                           for (int i = 0; i < lines.size(); i++) {
                               String line = lines.get(i);
@@ -1837,12 +1837,19 @@ jobs:
                                   if (nextLine.isEmpty() || nextLine.startsWith("#")) continue;
 
                                   String label;
-                                  Matcher nm = namePat.matcher(line);
-                                  if (nm.find()) {
-                                      label = nm.group(1).replace("_", " ");
+                                  Matcher rm = resPat.matcher(line);
+                                  if (rm.find()) {
+                                      int w = Integer.parseInt(rm.group(1));
+                                      int h = Integer.parseInt(rm.group(2));
+                                      if (w >= 3800 || h >= 2100) label = "4K";
+                                      else if (w >= 1900 || h >= 1000) label = "1080p";
+                                      else if (w >= 1200 || h >= 700) label = "720p";
+                                      else if (w >= 800 || h >= 450) label = "480p";
+                                      else if (w >= 600 || h >= 330) label = "360p";
+                                      else label = "240p";
                                   } else {
-                                      Matcher rm = resPat.matcher(line);
-                                      label = rm.find() ? (rm.group(1) + "p") : ("Quality " + found.size());
+                                      Matcher nm = namePat.matcher(line);
+                                      label = nm.find() ? nm.group(1).replace("_", " ") : ("Quality " + found.size());
                                   }
                                   String absVariant = new URL(baseUrl, nextLine).toString();
                                   found.add(new HlsQuality(label, line, absVariant));
