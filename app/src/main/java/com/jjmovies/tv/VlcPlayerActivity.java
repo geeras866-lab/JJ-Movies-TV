@@ -1,9 +1,14 @@
 package com.jjmovies.tv;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -63,6 +68,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private LibVLC libVLC;
     private MediaPlayer mediaPlayer;
     private VLCVideoLayout videoLayout;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
 
     private RelativeLayout controlsOverlay, tracksOverlay, episodesOverlay, resumeOverlay;
     private LinearLayout loadingBox, qualityTracksContainer, audioTracksContainer, subtitleTracksContainer;
@@ -73,6 +80,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private Button btnResumeContinue, btnResumeRestart, btnEpisodes;
     private ImageButton btnPlayPause, btnTracks;
 
+    private SharedPreferences playerPrefs;
     private SharedPreferences resumePrefs;
     private String resumeKey = "";
     private long pendingResumeMs = 0L;
@@ -85,6 +93,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String seriesTitle = "";
     private String currentEpId = "";
 
+    private boolean dolbyPassthroughEnabled = true;
     private int subtitleSizeIndex = 1;
     private final String[] subSizeLabels = { "Small", "Normal", "Large", "Extra Large" };
     private final String[] subRelValues = { "24", "18", "14", "10" };
@@ -196,6 +205,37 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     };
 
+    private void requestCinemaAudioFocus() {
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build();
+                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build();
+                audioManager.requestAudioFocus(audioFocusRequest);
+            } else {
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void abandonCinemaAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            } else {
+                audioManager.abandonAudioFocus(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private String normalizeStreamTarget(String input) {
         String s = input == null ? "" : input.trim();
         if (s.isEmpty()) return "";
@@ -206,7 +246,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         return pathPart + queryPart;
     }
 
-    // ---------- Safe Seek (Prevents External Audio Desync / Silent Fast-Forward) ----------
+    // ---------- Safe Seek (Prevents External Audio Desync) ----------
     private void safeSeekTo(long targetMs) {
         if (mediaPlayer == null) return;
         long total = mediaPlayer.getLength();
@@ -215,9 +255,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         if (activeExternalAudioIndex >= 0) {
             boolean wasPlaying = mediaPlayer.isPlaying();
-            if (wasPlaying) {
-                mediaPlayer.pause();
-            }
+            if (wasPlaying) mediaPlayer.pause();
             mediaPlayer.setTime(clamped, false);
             saveCurrentProgress(clamped, total);
             if (wasPlaying) {
@@ -716,6 +754,18 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
+    // ---------- Highest-Priority True Dolby Auto Track Selection ----------
+    private int scoreDolbyTrack(String rawName) {
+        if (rawName == null) return 0;
+        String n = rawName.toLowerCase(Locale.US);
+        if (n.contains("atmos") || n.contains("joc")) return 5;
+        if (n.contains("truehd") || n.contains("dts-hd") || n.contains("mlp")) return 4;
+        if (n.contains("eac3") || n.contains("ec-3") || n.contains("ddp") || n.contains("dd+")) return 3;
+        if (n.contains("ac3") || n.contains("ac-3") || n.contains("dolby") || n.contains("dts")) return 2;
+        if (n.contains("7.1") || n.contains("5.1")) return 1;
+        return 0;
+    }
+
     private void ensureActiveAudioTrack() {
         if (mediaPlayer == null || userDisabledAudio) return;
 
@@ -736,7 +786,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         if (tracks == null || tracks.length == 0) return;
 
         int cur = mediaPlayer.getAudioTrack();
-        int validIdx = 0, matchedByName = -1, matchedByIndex = -1, bestDolbyId = -1, firstValidId = -1;
+        int validIdx = 0, matchedByName = -1, matchedByIndex = -1, bestDolbyId = -1, bestDolbyScore = 0, firstValidId = -1;
 
         for (MediaPlayer.TrackDescription td : tracks) {
             if (td == null || td.id == -1) continue;
@@ -750,10 +800,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 matchedByIndex = td.id;
             }
 
-            String n = td.name != null ? td.name.toLowerCase(Locale.US) : "";
-            if (bestDolbyId == -1 && (n.contains("atmos") || n.contains("truehd") || n.contains("dts-hd") || n.contains("dts")
-                    || n.contains("eac3") || n.contains("ddp") || n.contains("ac3")
-                    || n.contains("dolby") || n.contains("7.1") || n.contains("5.1"))) {
+            int score = scoreDolbyTrack(td.name);
+            if (score > bestDolbyScore) {
+                bestDolbyScore = score;
                 bestDolbyId = td.id;
             }
             validIdx++;
@@ -854,9 +903,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private String detectChannelBadge(String text) {
         if (text == null || text.isEmpty()) return "";
         String low = text.toLowerCase(Locale.US);
-        if (low.contains("atmos")) return "Atmos";
+        if (low.contains("atmos") || low.contains("joc")) return "Atmos";
         if (low.contains("7.1") || low.contains("truehd") || low.contains("dts-hd")) return "7.1";
-        if (low.contains("5.1") || low.contains("dd5") || low.contains("dd+5") || low.contains("eac3") || low.contains("ac3")) return "5.1";
+        if (low.contains("eac3") || low.contains("ddp") || low.contains("dd+")) return "DD+ 5.1";
+        if (low.contains("5.1") || low.contains("dd5") || low.contains("ac3")) return "5.1";
         if (low.contains("2.0") || low.contains("stereo")) return "2.0";
         return "";
     }
@@ -883,6 +933,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUi();
+        requestCinemaAudioFocus();
         setContentView(R.layout.activity_vlc_player);
 
         String hdUrl = normalizeStreamTarget(getIntent().getStringExtra(EXTRA_VIDEO_URL));
@@ -945,10 +996,11 @@ public class VlcPlayerActivity extends AppCompatActivity {
             return;
         }
 
-        SharedPreferences prefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
+        playerPrefs = getSharedPreferences("jj_tv_player", MODE_PRIVATE);
         resumePrefs = getSharedPreferences("jj_tv_resume_pos", MODE_PRIVATE);
         resumeKey = "pos_" + movieDisplayTitle.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_");
-        subtitleSizeIndex = Math.max(0, Math.min(3, prefs.getInt("sub_size_idx", 1)));
+        subtitleSizeIndex = Math.max(0, Math.min(3, playerPrefs.getInt("sub_size_idx", 1)));
+        dolbyPassthroughEnabled = playerPrefs.getBoolean("dolby_passthrough", true);
 
         if (tvSubtitleSizeVal != null) tvSubtitleSizeVal.setText(subSizeLabels[subtitleSizeIndex]);
         if (subtitleSizeSeekBar != null) subtitleSizeSeekBar.setProgress(subtitleSizeIndex);
@@ -1021,7 +1073,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     int idx = Math.max(0, Math.min(3, sb.getProgress()));
                     if (idx != subtitleSizeIndex) {
                         subtitleSizeIndex = idx;
-                        prefs.edit().putInt("sub_size_idx", idx).apply();
+                        playerPrefs.edit().putInt("sub_size_idx", idx).apply();
                         long pos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
                         initVlcEngine(pos);
                     }
@@ -1069,9 +1121,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         ArrayList<String> options = new ArrayList<>();
         options.add("--aout=audiotrack");
+        if (dolbyPassthroughEnabled) {
+            options.add("--spdif");
+        }
         options.add("--avcodec-hw=any");
-        options.add("--audio-time-stretch");
-        options.add("--network-caching=1200");
+        options.add("--no-audio-time-stretch");
+        options.add("--no-drop-late-frames");
+        options.add("--no-skip-frames");
+        options.add("--network-caching=1800");
         options.add("--clock-jitter=0");
         options.add("--file-caching=800");
         options.add("--http-reconnect");
@@ -1081,6 +1138,11 @@ public class VlcPlayerActivity extends AppCompatActivity {
         mediaPlayer = new MediaPlayer(libVLC);
         mediaPlayer.attachViews(videoLayout, null, false, false);
 
+        // Enable true digital bitstream passthrough (AC3 / E-AC3 DD+ / Atmos / DTS / TrueHD)
+        try {
+            mediaPlayer.setAudioDigitalOutputEnabled(dolbyPassthroughEnabled);
+        } catch (Throwable ignored) {}
+
         final long targetResume = resumePositionMs;
         final boolean[] seekApplied = { false };
 
@@ -1089,7 +1151,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
             if (event.type == MediaPlayer.Event.Playing) {
                 loadingBox.setVisibility(View.GONE);
                 btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
-                mediaPlayer.setVolume(100);
+                if (!dolbyPassthroughEnabled) {
+                    mediaPlayer.setVolume(100);
+                }
                 if (!userDisabledAudio) ensureActiveAudioTrack();
                 if (targetResume > 2000L && !seekApplied[0]) {
                     seekApplied[0] = true;
@@ -1133,8 +1197,11 @@ public class VlcPlayerActivity extends AppCompatActivity {
             Media media = activePlaybackUrl.startsWith("/")
                 ? new Media(libVLC, activePlaybackUrl)
                 : new Media(libVLC, Uri.parse(activePlaybackUrl));
-            media.setHWDecoderEnabled(true, true);
-            media.addOption(":network-caching=1200");
+            media.setHWDecoderEnabled(true, false);
+            if (dolbyPassthroughEnabled) {
+                media.addOption(":spdif");
+            }
+            media.addOption(":network-caching=1800");
             media.addOption(":file-caching=800");
             media.addOption(":http-reconnect");
             media.addOption(":http-user-agent=" + activeUserAgent);
@@ -1194,6 +1261,29 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
 
         audioTracksContainer.removeAllViews();
+
+        // True Dolby Bitstream Passthrough Toggle Row (Default ON)
+        TextView dolbyToggleRow = createTrackRowView(
+            dolbyPassthroughEnabled ? "🔊 Dolby Passthrough: ON" : "🔊 Dolby Passthrough: OFF (PCM)",
+            dolbyPassthroughEnabled
+        );
+        dolbyToggleRow.setTextColor(dolbyPassthroughEnabled ? Color.parseColor("#FBBF24") : Color.parseColor("#94A3B8"));
+        dolbyToggleRow.setOnClickListener(v -> {
+            dolbyPassthroughEnabled = !dolbyPassthroughEnabled;
+            if (playerPrefs != null) {
+                playerPrefs.edit().putBoolean("dolby_passthrough", dolbyPassthroughEnabled).apply();
+            }
+            long curPos = mediaPlayer != null ? Math.max(0L, mediaPlayer.getTime()) : 0L;
+            closeTracksPanel();
+            Toast.makeText(
+                this,
+                dolbyPassthroughEnabled ? "🔊 True Dolby Passthrough: ON" : "Audio: PCM Decode Mode",
+                Toast.LENGTH_SHORT
+            ).show();
+            initVlcEngine(curPos);
+        });
+        audioTracksContainer.addView(dolbyToggleRow);
+
         int currentAudioId = mediaPlayer.getAudioTrack();
         TextView audioDisable = createTrackRowView("Disable", currentAudioId == -1 && activeExternalAudioIndex < 0);
         audioDisable.setOnClickListener(v -> {
@@ -1207,7 +1297,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         });
         audioTracksContainer.addView(audioDisable);
 
-        View firstAudioFocus = audioDisable;
+        View firstAudioFocus = dolbyToggleRow;
         MediaPlayer.TrackDescription[] audioTracks = mediaPlayer.getAudioTracks();
         int aIdx = 1;
         if (audioTracks != null) {
@@ -1388,6 +1478,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         isActivityFinished = true;
+        abandonCinemaAudioFocus();
         super.onDestroy();
         handler.removeCallbacksAndMessages(null);
         if (mediaPlayer != null) {
