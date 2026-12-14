@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -12,8 +13,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageButton;
@@ -76,7 +79,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private LinearLayout seasonTabsContainer, episodesListContainer;
     private SeekBar seekBar, subtitleSizeSeekBar;
     private TextView tvCurrentTime, tvTotalTime, tvTitle, tvBufferingText, tvSubtitleSizeVal, tvErrorBanner;
-    private TextView tvResumeTitle, tvResumeSubtitle, tvEpisodesHeader;
+    private TextView tvResumeTitle, tvResumeSubtitle, tvEpisodesHeader, tvSeekHud;
     private Button btnResumeContinue, btnResumeRestart, btnEpisodes;
     private ImageButton btnPlayPause, btnTracks;
 
@@ -160,9 +163,14 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private boolean isSwitchingEpisode = false;
     private int aspectMode = 0;
 
+    // Debounced smooth D-pad seek state
     private int dpadSeekStreak = 0;
     private int lastSeekKeyCode = 0;
     private long lastSeekEventMs = 0L;
+    private long pendingSeekTargetMs = -1L;
+    private long pendingSeekDeltaTotalMs = 0L;
+    private long seekSettleUntilMs = 0L;
+    private boolean isSeekDebouncing = false;
 
     private final MediaPlayer.ScaleType[] scaleTypes = {
         MediaPlayer.ScaleType.SURFACE_BEST_FIT,
@@ -174,17 +182,36 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private final Runnable hideControlsRunnable = () -> {
         if (controlsOverlay != null && mediaPlayer != null && mediaPlayer.isPlaying()
-                && !isTracksOpen() && !isEpisodesOpen() && !isResumeOpen()) {
+                && !isTracksOpen() && !isEpisodesOpen() && !isResumeOpen() && !isSeekDebouncing) {
             controlsOverlay.setVisibility(View.GONE);
             controlsVisible = false;
             hideSystemUi();
         }
     };
 
+    private final Runnable hideSeekHudRunnable = () -> {
+        if (tvSeekHud != null) tvSeekHud.setVisibility(View.GONE);
+    };
+
+    private final Runnable commitSeekRunnable = () -> {
+        isSeekDebouncing = false;
+        if (mediaPlayer != null && pendingSeekTargetMs >= 0L) {
+            long target = pendingSeekTargetMs;
+            pendingSeekTargetMs = -1L;
+            pendingSeekDeltaTotalMs = 0L;
+            seekSettleUntilMs = System.currentTimeMillis() + 900L;
+            safeSeekTo(target);
+        }
+        handler.removeCallbacks(hideSeekHudRunnable);
+        handler.postDelayed(hideSeekHudRunnable, 900L);
+        scheduleHideControls();
+    };
+
     private final Runnable progressUpdater = new Runnable() {
         @Override
         public void run() {
-            if (!isActivityFinished && !isUserSeeking && !isResumeOpen() && mediaPlayer != null) {
+            boolean seekLocked = isUserSeeking || isSeekDebouncing || System.currentTimeMillis() < seekSettleUntilMs;
+            if (!isActivityFinished && !seekLocked && !isResumeOpen() && mediaPlayer != null) {
                 long total = mediaPlayer.getLength();
                 long current = mediaPlayer.getTime();
                 if (total > 0) {
@@ -204,6 +231,44 @@ public class VlcPlayerActivity extends AppCompatActivity {
             }
         }
     };
+
+    private void attachSeekHudOverlay() {
+        if (controlsOverlay == null) return;
+        ViewGroup parent = (ViewGroup) controlsOverlay.getParent();
+        if (!(parent instanceof RelativeLayout)) return;
+
+        float density = getResources().getDisplayMetrics().density;
+        tvSeekHud = new TextView(this);
+        tvSeekHud.setTextColor(Color.WHITE);
+        tvSeekHud.setTextSize(17f);
+        tvSeekHud.setTypeface(null, Typeface.BOLD);
+        tvSeekHud.setGravity(Gravity.CENTER);
+        tvSeekHud.setPadding(Math.round(24 * density), Math.round(12 * density), Math.round(24 * density), Math.round(12 * density));
+
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.parseColor("#E60D111C"));
+        pillBg.setCornerRadius(999 * density);
+        pillBg.setStroke(Math.round(1.6f * density), Color.parseColor("#CCE50914"));
+        tvSeekHud.setBackground(pillBg);
+        tvSeekHud.setVisibility(View.GONE);
+
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(
+            RelativeLayout.LayoutParams.WRAP_CONTENT,
+            RelativeLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
+        lp.bottomMargin = Math.round(140 * density);
+        parent.addView(tvSeekHud, lp);
+    }
+
+    private void showSeekHud(String text) {
+        if (tvSeekHud == null) return;
+        tvSeekHud.setText(text);
+        tvSeekHud.setVisibility(View.VISIBLE);
+        tvSeekHud.bringToFront();
+        handler.removeCallbacks(hideSeekHudRunnable);
+    }
 
     private void requestCinemaAudioFocus() {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -984,6 +1049,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
         ImageButton btnBack = findViewById(R.id.btn_back);
         ImageButton btnAspect = findViewById(R.id.btn_aspect);
 
+        attachSeekHudOverlay();
+        if (seekBar != null) seekBar.setKeyProgressIncrement(10000);
+
         if (tvTitle != null) tvTitle.setText(movieDisplayTitle);
         parseEpisodesPayload(episodesJson);
         setupQualityList(hdUrl, saverUrl);
@@ -1084,7 +1152,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser) tvCurrentTime.setText(formatTime(progress));
+                if (fromUser && isUserSeeking) tvCurrentTime.setText(formatTime(progress));
             }
             @Override
             public void onStartTrackingTouch(SeekBar sb) {
@@ -1095,6 +1163,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
             public void onStopTrackingTouch(SeekBar sb) {
                 isUserSeeking = false;
                 if (mediaPlayer != null && mediaPlayer.getLength() > 0) {
+                    seekSettleUntilMs = System.currentTimeMillis() + 900L;
                     safeSeekTo(sb.getProgress());
                 }
                 scheduleHideControls();
@@ -1105,6 +1174,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
     private void initVlcEngine(long resumePositionMs) {
         int prevSpu = mediaPlayer != null ? mediaPlayer.getSpuTrack() : -2;
         audioTrackInitialized = false;
+        isSeekDebouncing = false;
+        pendingSeekTargetMs = -1L;
+        pendingSeekDeltaTotalMs = 0L;
+        handler.removeCallbacks(commitSeekRunnable);
         clearErrorMessage();
         resetExternalAudioAttachmentFlags();
 
@@ -1138,7 +1211,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         mediaPlayer = new MediaPlayer(libVLC);
         mediaPlayer.attachViews(videoLayout, null, false, false);
 
-        // Enable true digital bitstream passthrough (AC3 / E-AC3 DD+ / Atmos / DTS / TrueHD)
         try {
             mediaPlayer.setAudioDigitalOutputEnabled(dolbyPassthroughEnabled);
         } catch (Throwable ignored) {}
@@ -1262,7 +1334,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
         audioTracksContainer.removeAllViews();
 
-        // True Dolby Bitstream Passthrough Toggle Row (Default ON)
         TextView dolbyToggleRow = createTrackRowView(
             dolbyPassthroughEnabled ? "🔊 Dolby Passthrough: ON" : "🔊 Dolby Passthrough: OFF (PCM)",
             dolbyPassthroughEnabled
@@ -1384,86 +1455,136 @@ public class VlcPlayerActivity extends AppCompatActivity {
         else dpadSeekStreak = 1;
         lastSeekKeyCode = keyCode;
         lastSeekEventMs = now;
-        if (event.getRepeatCount() >= 5 || dpadSeekStreak >= 6) return 60000L;
-        if (event.getRepeatCount() >= 2 || dpadSeekStreak >= 3) return 30000L;
+        if (event.getRepeatCount() >= 6 || dpadSeekStreak >= 8) return 60000L;
+        if (event.getRepeatCount() >= 3 || dpadSeekStreak >= 4) return 30000L;
         return 10000L;
     }
 
+    // Smooth accumulative seek: moves SeekBar + HUD instantly and commits once after 420ms
     private void performSeekStep(int keyCode, KeyEvent event, int direction) {
         if (mediaPlayer == null) return;
-        long stepMs = computeStepMs(keyCode, event);
-        long curTime = Math.max(0L, mediaPlayer.getTime());
         long length = mediaPlayer.getLength();
-        long target = curTime + (direction * stepMs);
-        if (target < 0L) target = 0L;
-        if (length > 0L && target > length) target = Math.max(0L, length - 2000L);
+        long stepMs = computeStepMs(keyCode, event);
 
-        safeSeekTo(target);
-        if (length > 0L) {
-            seekBar.setMax((int) length);
-            seekBar.setProgress((int) target);
-            tvCurrentTime.setText(formatTime(target));
-            tvTotalTime.setText(formatTime(length));
+        if (!isSeekDebouncing || pendingSeekTargetMs < 0L) {
+            pendingSeekTargetMs = Math.max(0L, mediaPlayer.getTime());
+            pendingSeekDeltaTotalMs = 0L;
         }
-        Toast.makeText(this, (direction > 0 ? "+" : "-") + (stepMs / 1000L) + "s (" + formatTime(target) + ")", Toast.LENGTH_SHORT).show();
+
+        long delta = direction * stepMs;
+        long nextTarget = pendingSeekTargetMs + delta;
+        if (nextTarget < 0L) nextTarget = 0L;
+        if (length > 0L && nextTarget > length - 2000L) nextTarget = Math.max(0L, length - 2000L);
+
+        pendingSeekDeltaTotalMs += (nextTarget - pendingSeekTargetMs);
+        pendingSeekTargetMs = nextTarget;
+        isSeekDebouncing = true;
+
+        if (!controlsVisible && controlsOverlay != null) {
+            controlsOverlay.setVisibility(View.VISIBLE);
+            controlsVisible = true;
+            if (seekBar != null) seekBar.requestFocus();
+        }
+        handler.removeCallbacks(hideControlsRunnable);
+
+        if (length > 0L && seekBar != null) {
+            seekBar.setMax((int) length);
+            seekBar.setProgress((int) pendingSeekTargetMs);
+            if (tvCurrentTime != null) tvCurrentTime.setText(formatTime(pendingSeekTargetMs));
+            if (tvTotalTime != null) tvTotalTime.setText(formatTime(length));
+        }
+
+        long absSec = Math.abs(pendingSeekDeltaTotalMs) / 1000L;
+        String deltaText = (pendingSeekDeltaTotalMs >= 0L ? "⏩ +" : "⏪ -") + absSec + "s";
+        showSeekHud(deltaText + "  •  " + formatTime(pendingSeekTargetMs));
+
+        handler.removeCallbacks(commitSeekRunnable);
+        handler.postDelayed(commitSeekRunnable, 420L);
     }
 
     @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        int action = event.getAction();
+
         if (isResumeOpen()) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) { finish(); return true; }
-            return super.onKeyDown(keyCode, event);
+            if (action == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                finish();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
         }
         if (isEpisodesOpen()) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) { closeEpisodesPanel(); return true; }
-            return super.onKeyDown(keyCode, event);
+            if (action == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                closeEpisodesPanel();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
         }
         if (isTracksOpen()) {
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) { closeTracksPanel(); return true; }
-            return super.onKeyDown(keyCode, event);
+            if (action == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                closeTracksPanel();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
         }
 
         if (mediaPlayer != null) {
-            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                togglePlayPause();
-                showControls();
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
-                if (!controlsVisible || getCurrentFocus() == seekBar) {
-                    performSeekStep(keyCode, event, +1);
-                    scheduleHideControls();
+            boolean isRightSeekKey = (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD);
+            boolean isLeftSeekKey = (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND);
+            boolean isDirectMediaSeek = (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND);
+
+            // Intercept BEFORE SeekBar's broken native key increment ever runs
+            if (isRightSeekKey || isLeftSeekKey) {
+                boolean shouldSeek = isDirectMediaSeek || !controlsVisible || getCurrentFocus() == seekBar || isSeekDebouncing;
+                if (shouldSeek) {
+                    if (action == KeyEvent.ACTION_DOWN) {
+                        performSeekStep(keyCode, event, isRightSeekKey ? +1 : -1);
+                    }
                     return true;
                 }
-                scheduleHideControls();
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-                if (!controlsVisible || getCurrentFocus() == seekBar) {
-                    performSeekStep(keyCode, event, -1);
+                if (action == KeyEvent.ACTION_DOWN) {
                     scheduleHideControls();
-                    return true;
                 }
-                scheduleHideControls();
             }
-            if (!controlsVisible) {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+
+            if (action == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                    togglePlayPause();
                     showControls();
-                    if (btnPlayPause != null) btnPlayPause.requestFocus();
                     return true;
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
-                    openTracksPanel();
+                if (controlsVisible && getCurrentFocus() == seekBar
+                        && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
+                    if (isSeekDebouncing && pendingSeekTargetMs >= 0L) {
+                        handler.removeCallbacks(commitSeekRunnable);
+                        commitSeekRunnable.run();
+                    } else {
+                        togglePlayPause();
+                    }
+                    scheduleHideControls();
                     return true;
                 }
-            } else {
-                if (keyCode == KeyEvent.KEYCODE_MENU) {
-                    openTracksPanel();
-                    return true;
+                if (!controlsVisible) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        showControls();
+                        if (btnPlayPause != null) btnPlayPause.requestFocus();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_MENU) {
+                        openTracksPanel();
+                        return true;
+                    }
+                } else {
+                    if (keyCode == KeyEvent.KEYCODE_MENU) {
+                        openTracksPanel();
+                        return true;
+                    }
+                    scheduleHideControls();
                 }
-                scheduleHideControls();
             }
         }
-        return super.onKeyDown(keyCode, event);
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
