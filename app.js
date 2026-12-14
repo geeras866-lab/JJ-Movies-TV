@@ -1279,7 +1279,6 @@
       };
     });
 
-    // In TV App, show only watchable titles (Movies with stream links & Web Series)
     movies = isTvAppMode() ? mapped.filter(hasWatchOnlineOption) : mapped;
 
     populateDynamicCategoryChips();
@@ -1313,12 +1312,12 @@
           var cached = JSON.parse(localStorage.getItem(MOVIES_CACHE_KEY) || "null");
           if (Array.isArray(cached) && cached.length) {
             applyMoviesData(cached);
-            showOfflineBar();
+            showOfflineScreen(false);
             return;
           }
         } catch (e) {}
         if (movieCount) movieCount.textContent = "Unable to load";
-        showOfflineBar();
+        showOfflineScreen(true);
       });
   }
 
@@ -1350,7 +1349,7 @@
               (movie.category ? '<span class="banner-badge-tag">' + escapeHTML(movie.category) + '</span>' : '') +
             '</div>' +
             '<h1 class="banner-title">' + escapeHTML(movie.title) + '</h1>' +
-            '<p class="banner-desc">' + escapeHTML(movie.description || "Stream in HD or download via Telegram on JJ Movies.") + '</p>' +
+            '<p class="banner-desc">' + escapeHTML(movie.description || "Stream in HD on JJ Movies.") + '</p>' +
             '<div class="banner-action-row">' +
               (hasStream
                 ? '<button type="button" onclick="openMoviePlayerById(\'' + escapeHTML(movie.id) + '\')" class="btn-banner-primary">▶ Watch Now</button>'
@@ -2100,6 +2099,10 @@
     if (window.__JJ_APP_BLOCKED) {
       return Array.from(document.querySelectorAll("#jjStrictBlockOverlay button, #jjStrictBlockOverlay a"));
     }
+    var offScreen = document.getElementById("jjTvOfflineScreen");
+    if (offScreen && offScreen.style.display === "flex") {
+      return Array.from(offScreen.querySelectorAll("button"));
+    }
     var pModal = document.getElementById("inAppVideoModal");
     if (pModal && pModal.style.display === "flex") {
       return Array.from(pModal.querySelectorAll("button")).filter(function (el) { return el.offsetParent !== null; });
@@ -2275,27 +2278,73 @@
     }
   });
 
-  function showOfflineBar() {
+  // ---------- Offline Signal Screen + Retry Button ----------
+  function showOfflineScreen(isFullBlock) {
     var bar = document.getElementById("jjOfflineBar");
     if (!bar) {
       bar = document.createElement("div");
       bar.id = "jjOfflineBar";
-      bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:74px;z-index:99999;background:#ff2450;color:#fff;font-size:12px;font-weight:700;text-align:center;padding:10px 14px;border-radius:10px;";
-      bar.textContent = "📡 No internet connection.";
+      bar.style.cssText =
+        "position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:99999;" +
+        "background:#ff2450;color:#fff;font-size:13px;font-weight:800;padding:8px 18px;" +
+        "border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.75);white-space:nowrap;";
+      bar.textContent = "📡 Offline Mode — No Internet Connection";
       document.body.appendChild(bar);
     }
     bar.style.display = "block";
+
+    if (!isFullBlock) return;
+
+    var screen = document.getElementById("jjTvOfflineScreen");
+    if (!screen) {
+      screen = document.createElement("div");
+      screen.id = "jjTvOfflineScreen";
+      screen.style.cssText =
+        "position:fixed;inset:0;z-index:100005;background:#0b0d14;color:#fff;" +
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+        "text-align:center;padding:32px;";
+      screen.innerHTML =
+        '<div style="font-size:58px;margin-bottom:14px;">📡</div>' +
+        '<h2 style="margin:0 0 8px;font-size:24px;font-weight:900;">No Internet Connection</h2>' +
+        '<p style="margin:0 0 22px;color:#94a3b8;font-size:14px;max-width:380px;">' +
+          'Wi-Fi / Internet check chesi Retry nokkandi. Movie details & streaming kosam internet avasaram.' +
+        '</p>' +
+        '<button type="button" id="jjTvOfflineRetryBtn" style="background:linear-gradient(135deg,#ff2450,#ff6b00);color:#fff;border:none;border-radius:12px;padding:13px 32px;font-size:15px;font-weight:800;cursor:pointer;">↻ Retry Connection</button>';
+      document.body.appendChild(screen);
+
+      var retryBtn = document.getElementById("jjTvOfflineRetryBtn");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", function () {
+          showToast("⚡ Checking connection...");
+          loadMovies();
+          initSettings();
+        });
+      }
+    }
+    screen.style.display = "flex";
+    var btn = document.getElementById("jjTvOfflineRetryBtn");
+    if (btn) setTimeout(function () { btn.focus(); }, 80);
+  }
+
+  function showOfflineBar() {
+    showOfflineScreen(movies.length === 0);
   }
 
   function hideOfflineBar() {
     var bar = document.getElementById("jjOfflineBar");
     if (bar) bar.style.display = "none";
+    var screen = document.getElementById("jjTvOfflineScreen");
+    if (screen) screen.style.display = "none";
   }
 
   window.addEventListener("offline", showOfflineBar);
-  window.addEventListener("online", function () { hideOfflineBar(); loadMovies(); });
+  window.addEventListener("online", function () {
+    hideOfflineBar();
+    loadMovies();
+    initSettings();
+  });
 
-  // ---------- Pull-to-Refresh ----------
+  // ---------- Pull-to-Refresh (Mobile Only) ----------
   (function initPullToRefresh() {
     if (isTvAppMode()) return;
 
