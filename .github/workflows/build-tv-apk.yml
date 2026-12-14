@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'TV APK Version Number (e.g. 1.0.0, 1.0.1, 2.0.0)'
+        description: 'TV APK Version Number (e.g. 2.0.0, 2.0.1)'
         required: true
         default: '2.0.0'
       version_code:
@@ -38,32 +38,55 @@ jobs:
       - name: ⚡ Enable Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 📦 Prepare 100% Local Bundled Mobile UI for TV
+      - name: 📦 Prepare 100% Local Bundled Pure TV Cinema UI
         env:
           APP_VER: ${{ github.event.inputs.app_version || '2.0.0' }}
         run: |
-          # Backup VlcPlayerActivity.java if it is inside android/ or any subfolder
+          # Backup VlcPlayerActivity.java, tv.js, tv.css even if inside subfolders
           VLC_FOUND=$(find . -maxdepth 8 -name "VlcPlayerActivity.java" | head -n 1 || true)
           if [ -n "$VLC_FOUND" ] && [ "$VLC_FOUND" != "./VlcPlayerActivity.java" ]; then
             cp "$VLC_FOUND" ./VlcPlayerActivity.java
           fi
 
+          TV_JS_FOUND=$(find . -maxdepth 6 -name "tv.js" -not -path "./node_modules/*" -not -path "./www/*" | head -n 1 || true)
+          if [ -n "$TV_JS_FOUND" ] && [ "$TV_JS_FOUND" != "./tv.js" ]; then
+            cp "$TV_JS_FOUND" ./tv.js
+          fi
+
+          TV_CSS_FOUND=$(find . -maxdepth 6 -name "tv.css" -not -path "./node_modules/*" -not -path "./www/*" | head -n 1 || true)
+          if [ -n "$TV_CSS_FOUND" ] && [ "$TV_CSS_FOUND" != "./tv.css" ]; then
+            cp "$TV_CSS_FOUND" ./tv.css
+          fi
+
+          if [ ! -f tv.js ] || [ ! -f tv.css ]; then
+            echo "ERROR: tv.js and tv.css must be present in the TV repository!"
+            exit 1
+          fi
+
           rm -rf www android
           mkdir -p www
-          cp index.html app.js style.css www/
-          if [ -f offline.html ]; then cp offline.html www/; fi
+          cp tv.js tv.css www/
 
-          # Remove old tv.js / tv.css tags so TV renders the unified Mobile UI cleanly
-          python3 - << 'PYEOF'
-          import re
-          p = "www/index.html"
-          s = open(p, encoding="utf-8").read()
-          s = re.sub(r'<link[^>]+href=["\']tv\.css[^"\']*["\'][^>]*>\s*', '', s, flags=re.I)
-          s = re.sub(r'<script[^>]+src=["\']tv\.js[^"\']*["\'][^>]*>\s*</script>\s*', '', s, flags=re.I)
-          open(p, "w", encoding="utf-8").write(s)
-          PYEOF
+          # Generate dedicated 100% local Pure TV Cinema entry HTML (zero mobile UI clutter)
+          cat << 'EOF' > www/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+            <title>JJ Movies TV</title>
+            <link rel="stylesheet" href="tv.css" />
+          </head>
+          <body class="jj-tv-active">
+            <script>
+              window.__JJ_LOCAL_TV__ = true;
+            </script>
+            <script src="tv.js"></script>
+          </body>
+          </html>
+          EOF
 
-          node -e 'const fs = require("fs"); const p = "www/app.js"; const ver = process.env.APP_VER || "2.0.0"; const cur = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, "window.JJ_BUILD_VERSION = " + JSON.stringify(ver) + ";\n" + cur);'
+          node -e 'const fs = require("fs"); const p = "www/tv.js"; const ver = process.env.APP_VER || "2.0.0"; const cur = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, "window.JJ_BUILD_VERSION = " + JSON.stringify(ver) + ";\n" + cur);'
 
           npm init -y
           npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 @capacitor/app@^7.0.0 @capacitor/screen-orientation@^7.0.0
@@ -381,10 +404,10 @@ jobs:
 
                   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0B0D14")));
-                  getWindow().setStatusBarColor(Color.parseColor("#0B0D14"));
-                  getWindow().setNavigationBarColor(Color.parseColor("#0B0D14"));
-                  getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0B0D14"));
+                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+                  getWindow().setStatusBarColor(Color.BLACK);
+                  getWindow().setNavigationBarColor(Color.BLACK);
+                  getWindow().getDecorView().setBackgroundColor(Color.BLACK);
                   hideSystemUi();
 
                   WebView wv = getBridge().getWebView();
@@ -406,7 +429,7 @@ jobs:
                   wv.addJavascriptInterface(bridgeObj, "AndroidVlc");
                   wv.addJavascriptInterface(bridgeObj, "AndroidTV");
 
-                  // Proxy local /api/* calls to Cloudflare Pages API with zero CORS issues
+                  // Proxy local /api/* calls to Cloudflare Pages API (UI stays 100% local in APK)
                   getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
                       @Override
                       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -644,10 +667,10 @@ jobs:
                   ));
 
                   hintBanner = new TextView(this);
-                  hintBanner.setText("▶ Press OK on TV Remote to Play — opening in JJ Player automatically");
+                  hintBanner.setText("▶ Press OK on TV Remote to Play — opening in JJ Dolby Player");
                   hintBanner.setTextColor(Color.WHITE);
                   hintBanner.setTextSize(14f);
-                  hintBanner.setBackgroundColor(Color.parseColor("#CCFF2450"));
+                  hintBanner.setBackgroundColor(Color.parseColor("#CCE50914"));
                   hintBanner.setPadding(24, 16, 24, 16);
                   hintBanner.setGravity(Gravity.CENTER);
                   hintBanner.setVisibility(View.GONE);
@@ -660,14 +683,14 @@ jobs:
                   loadingOverlay = new LinearLayout(this);
                   loadingOverlay.setOrientation(LinearLayout.VERTICAL);
                   loadingOverlay.setGravity(Gravity.CENTER);
-                  loadingOverlay.setBackgroundColor(Color.parseColor("#FF0B0D14"));
+                  loadingOverlay.setBackgroundColor(Color.parseColor("#FF000000"));
 
                   ProgressBar pb = new ProgressBar(this);
-                  pb.getIndeterminateDrawable().setTint(Color.parseColor("#FF2450"));
+                  pb.getIndeterminateDrawable().setTint(Color.parseColor("#E50914"));
                   loadingOverlay.addView(pb);
 
                   TextView tvLoad = new TextView(this);
-                  tvLoad.setText("⚡ Extracting stream for JJ TV Player...");
+                  tvLoad.setText("⚡ Extracting stream for JJ TV Dolby Player...");
                   tvLoad.setTextColor(Color.WHITE);
                   tvLoad.setTextSize(15f);
                   tvLoad.setPadding(0, 24, 0, 0);
@@ -800,14 +823,14 @@ jobs:
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
-          # Local-only bundled assets config (no remote server.url)
+          # 100% local bundled assets config (zero remote server.url)
           node -e '
           const fs=require("fs");
           const f="capacitor.config.json";
           if(fs.existsSync(f)){
             const c=JSON.parse(fs.readFileSync(f,"utf8"));
-            c.backgroundColor="#0b0d14";
-            c.android=Object.assign({},c.android,{backgroundColor:"#0b0d14",webContentsDebuggingEnabled:false});
+            c.backgroundColor="#000000";
+            c.android=Object.assign({},c.android,{backgroundColor:"#000000",webContentsDebuggingEnabled:false});
             c.server={androidScheme:"https",hostname:"localhost",cleartext:false};
             fs.writeFileSync(f,JSON.stringify(c,null,2));
           }'
@@ -816,12 +839,12 @@ jobs:
         run: |
           if [ -d assets ]; then
             npm install @capacitor/assets --save-dev
-            npx capacitor-assets generate --android --iconBackgroundColor '#0b0d14' --iconBackgroundColorDark '#0b0d14' || true
+            npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000' || true
           fi
 
           RES=android/app/src/main/res
           mkdir -p $RES/values $RES/drawable
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0D14</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
 
           for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
             if [ -f "$f" ]; then
@@ -836,15 +859,15 @@ jobs:
                   <shape android:shape="rectangle">
                       <gradient
                           android:angle="315"
-                          android:startColor="#0B0D14"
-                          android:centerColor="#1E1024"
-                          android:endColor="#FF2450" />
+                          android:startColor="#000000"
+                          android:centerColor="#1E0A10"
+                          android:endColor="#E50914" />
                   </shape>
               </item>
           </layer-list>
           EOF
 
-      - name: 🔄 Sync Local Web Bundle to Android TV
+      - name: 🔄 Sync Local TV Bundle to Android
         run: npx cap sync android
 
       - name: 🩹 Fix Maven Central Mirror & Remove Kotlin Duplicates
@@ -870,7 +893,7 @@ jobs:
           }
           EOF
 
-      - name: 🎬 Inject TV LibVLC Player, Layouts & R8 Obfuscation
+      - name: 🎬 Inject True Dolby TV LibVLC Player, Layouts & R8 Obfuscation
         run: |
           python3 - << 'PYEOF'
           import re
@@ -1006,7 +1029,7 @@ jobs:
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
               <solid android:color="#F00D111C" />
               <corners android:radius="16dp" />
-              <stroke android:width="1.5dp" android:color="#88FF2450" />
+              <stroke android:width="1.5dp" android:color="#88E50914" />
           </shape>
           EOF
 
@@ -1081,7 +1104,7 @@ jobs:
                   <ProgressBar
                       android:layout_width="42dp"
                       android:layout_height="42dp"
-                      android:indeterminateTint="#FF2450" />
+                      android:indeterminateTint="#E50914" />
 
                   <TextView
                       android:id="@+id/tv_buffering_text"
@@ -1207,7 +1230,7 @@ jobs:
                           android:layout_marginBottom="12dp"
                           android:focusable="true"
                           android:progressBackgroundTint="#55FFFFFF"
-                          android:progressTint="#FF2450"
+                          android:progressTint="#E50914"
                           android:thumbTint="#FFFFFF" />
 
                       <RelativeLayout
@@ -1294,7 +1317,7 @@ jobs:
                           </ScrollView>
                       </LinearLayout>
 
-                      <!-- Column 2: Audio -->
+                      <!-- Column 2: Audio & Dolby Passthrough -->
                       <LinearLayout
                           android:layout_width="0dp"
                           android:layout_height="match_parent"
@@ -1307,7 +1330,7 @@ jobs:
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
                               android:layout_marginBottom="10dp"
-                              android:text="🔊 Audio"
+                              android:text="🔊 Audio (Dolby)"
                               android:textColor="#FFFFFF"
                               android:textSize="16sp"
                               android:textStyle="bold" />
@@ -1372,7 +1395,7 @@ jobs:
                                   android:layout_width="wrap_content"
                                   android:layout_height="wrap_content"
                                   android:text="Normal"
-                                  android:textColor="#FF6B00"
+                                  android:textColor="#FBBF24"
                                   android:textSize="12sp"
                                   android:textStyle="bold" />
                           </LinearLayout>
@@ -1384,7 +1407,7 @@ jobs:
                               android:focusable="true"
                               android:max="3"
                               android:progress="1"
-                              android:progressTint="#FF6B00"
+                              android:progressTint="#FBBF24"
                               android:thumbTint="#FFFFFF" />
                       </LinearLayout>
                   </LinearLayout>
