@@ -5,6 +5,7 @@
   var TMDB_CACHE_KEY = "jj_tmdb_tv_cache_v1";
 
   function isTvEnvironment() {
+    if (window.__JJ_LOCAL_TV__) return true;
     var ua = navigator.userAgent || "";
     return /JJTV/i.test(ua) || /[?&]tv=1/i.test(window.location.search);
   }
@@ -19,6 +20,7 @@
   var tvHeroItems = [];
   var tvHeroIndex = 0;
   var tvHeroTimer = null;
+  var tvNoteRotateTimer = null;
   var tvLastFocusedBeforeDetails = null;
   var tvLastFocusedBeforeEmbed = null;
   var tvTmdbMemoryCache = {};
@@ -47,7 +49,7 @@
     if (!el) {
       el = document.createElement("div");
       el.id = "jjTvToast";
-      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;";
+      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;transition:opacity 0.2s ease;";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -184,10 +186,72 @@
       .catch(function () {});
   }
 
+  function loadTvLiveNotes() {
+    fetch("./api/movies?type=messages", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (rows) {
+        var tvNotes = (Array.isArray(rows) ? rows : []).filter(function (m) {
+          return m && m.is_published !== false && /^\s*\[TV\]/i.test(String(m.title || "").trim());
+        });
+        renderTvLiveNoteBar(tvNotes);
+      })
+      .catch(function () {});
+  }
+
+  function renderTvLiveNoteBar(tvNotes) {
+    var tvMain = document.getElementById("jjTvMain");
+    var tvHero = document.getElementById("jjTvHero");
+    if (!tvMain) return;
+
+    var bar = document.getElementById("jjTvLiveNoteBar");
+    if (!Array.isArray(tvNotes) || !tvNotes.length) {
+      if (bar) bar.remove();
+      if (tvNoteRotateTimer) clearInterval(tvNoteRotateTimer);
+      return;
+    }
+
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "jjTvLiveNoteBar";
+      bar.style.cssText =
+        "display:flex;align-items:center;gap:12px;margin-top:16px;padding:10px 18px;" +
+        "background:linear-gradient(90deg,rgba(229,9,20,0.24),rgba(14,18,30,0.96) 55%,rgba(229,9,20,0.14));" +
+        "border:1.5px solid rgba(229,9,20,0.6);border-left:4px solid #e50914;border-radius:10px;";
+      if (tvHero && tvHero.parentNode === tvMain) tvMain.insertBefore(bar, tvHero);
+      else tvMain.prepend(bar);
+    }
+
+    var idx = 0;
+    function paintNote(item) {
+      var cleanTitle = String(item.title || "").replace(/^\s*\[TV\]\s*/i, "").trim();
+      var cleanBody = String(item.message || "").replace(/\n?\|\|BTN:.*$/i, "").trim();
+      bar.innerHTML =
+        '<span style="background:#e50914;color:#fff;font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 10px;border-radius:5px;flex-shrink:0;">📢 UPDATE</span>' +
+        '<div style="color:#f8fafc;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;">' +
+          (cleanTitle ? '<strong style="color:#fbbf24;margin-right:6px;">' + esc(cleanTitle) + ':</strong>' : '') +
+          esc(cleanBody) +
+        '</div>';
+    }
+
+    paintNote(tvNotes[0]);
+    if (tvNoteRotateTimer) clearInterval(tvNoteRotateTimer);
+    if (tvNotes.length > 1) {
+      tvNoteRotateTimer = setInterval(function () {
+        idx = (idx + 1) % tvNotes.length;
+        paintNote(tvNotes[idx]);
+      }, 5000);
+    }
+  }
+
   function isPlayableItem(m) {
     if (!m) return false;
     if (String(m.type || m.content_type || "").toLowerCase() === "series") return true;
     return Boolean(m.stream1 || m.stream2 || m.stream_url_1 || m.stream_url_2);
+  }
+
+  function splitDualLinks(raw) {
+    var parts = String(raw || "").split("|").map(function (s) { return s.trim(); }).filter(Boolean);
+    return { hd: parts[0] || "", saver: parts[1] || "" };
   }
 
   function isPrivateStream(rawUrl) {
@@ -321,14 +385,10 @@
   function normalizeEmbedUrl(rawUrl) {
     var val = String(rawUrl || "").trim();
     if (!val) return "";
-    if (!/^https?:\/\//i.test(val)) {
-      val = "https://" + val;
-    }
+    if (!/^https?:\/\//i.test(val)) val = "https://" + val;
     if (val.indexOf("/e/") !== -1) return val;
     var m = val.match(/^(https?:\/\/[^\/]+)\/(?:d|v)\/([A-Za-z0-9_-]+)(\?.*)?$/i);
-    if (m) {
-      return m[1] + "/e/" + m[2] + (m[3] || "");
-    }
+    if (m) return m[1] + "/e/" + m[2] + (m[3] || "");
     return val;
   }
 
@@ -346,64 +406,24 @@
       window.AndroidTV.openEmbedPlayer(embedUrl, title || "JJ Movies TV");
       return;
     }
-
     closeTvEmbedPlayer();
     tvLastFocusedBeforeEmbed = document.querySelector(".tv-focused") || document.activeElement;
 
     var modal = document.createElement("div");
     modal.id = "jjTvEmbedModal";
     modal.style.cssText = "position:fixed;inset:0;z-index:999990;background:#000000;display:flex;flex-direction:column;";
-
-    var topBar = document.createElement("div");
-    topBar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;background:rgba(0,0,0,0.9);position:absolute;top:0;left:0;right:0;z-index:5;";
-
-    var titleSpan = document.createElement("div");
-    titleSpan.style.cssText = "color:#ffffff;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
-    titleSpan.textContent = title || "JJ Movies TV";
-
-    var btnGroup = document.createElement("div");
-    btnGroup.style.cssText = "display:flex;align-items:center;gap:10px;flex-shrink:0;";
-
-    if (backupStream) {
-      var switchBtn = document.createElement("button");
-      switchBtn.type = "button";
-      switchBtn.textContent = "🚀 Switch Server";
-      switchBtn.style.cssText = "background:#1e293b;color:#fff;border:2px solid rgba(255,255,255,0.25);border-radius:8px;padding:8px 16px;font-size:13px;font-weight:800;cursor:pointer;";
-      switchBtn.addEventListener("click", function () {
-        closeTvEmbedPlayer();
-        var nextServer = (meta && meta.server === "2") ? "1" : "2";
-        var nextMeta = Object.assign({}, meta || {}, { server: nextServer });
-        resolveAndPlayInVlc(title, backupStream, "", nextMeta);
-      });
-      btnGroup.appendChild(switchBtn);
-    }
-
-    var closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.id = "jjTvEmbedCloseBtn";
-    closeBtn.textContent = "✕ Close";
-    closeBtn.style.cssText = "background:#e50914;color:#fff;border:2px solid #fff;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:900;cursor:pointer;";
-    closeBtn.addEventListener("click", closeTvEmbedPlayer);
-    btnGroup.appendChild(closeBtn);
-
-    topBar.appendChild(titleSpan);
-    topBar.appendChild(btnGroup);
-
-    var iframe = document.createElement("iframe");
-    iframe.id = "jjTvEmbedFrame";
-    iframe.src = embedUrl;
-    iframe.allowFullscreen = true;
-    iframe.setAttribute("webkitallowfullscreen", "true");
-    iframe.setAttribute("mozallowfullscreen", "true");
-    iframe.setAttribute("referrerpolicy", "origin");
-    iframe.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock");
-    iframe.style.cssText = "width:100%;height:100%;border:0;flex:1;background:#000000;";
-
-    modal.appendChild(topBar);
-    modal.appendChild(iframe);
+    modal.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 22px;background:rgba(0,0,0,0.9);position:absolute;top:0;left:0;right:0;z-index:5;">' +
+        '<div style="color:#fff;font-size:16px;font-weight:800;">' + esc(title || "JJ Movies TV") + '</div>' +
+        '<button type="button" id="jjTvEmbedCloseBtn" style="background:#e50914;color:#fff;border:2px solid #fff;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:900;cursor:pointer;">✕ Close</button>' +
+      '</div>' +
+      '<iframe src="' + esc(embedUrl) + '" allowfullscreen style="width:100%;height:100%;border:0;flex:1;background:#000;"></iframe>';
     document.body.appendChild(modal);
-
-    setTvFocus(closeBtn);
+    var closeBtn = document.getElementById("jjTvEmbedCloseBtn");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", closeTvEmbedPlayer);
+      setTvFocus(closeBtn);
+    }
   }
 
   function syncSeriesEpisodesToNative(seriesTitle, episodesList, currentEpisodeId) {
@@ -430,12 +450,58 @@
     } catch (e) {}
   }
 
-  function triggerNativeVlc(url, title, seriesMeta) {
+  async function fetchSignedPart(meta, partNum) {
+    var qp = new URLSearchParams();
+    if (meta && meta.id) qp.set("id", String(meta.id));
+    if (meta && meta.episodeId) qp.set("episode_id", String(meta.episodeId));
+    qp.set("server", (meta && meta.server) ? String(meta.server) : "1");
+    if (partNum) qp.set("part", String(partNum));
+
+    var res = await fetch("./api/get-token?" + qp.toString(), {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Requested-With": "JJMovies" }
+    });
+    if (!res.ok) return null;
+    return res.json();
+  }
+
+  async function fetchExtraAudioTracks(meta) {
+    if (!meta || (!meta.id && !meta.episodeId)) return [];
+    try {
+      var qp = new URLSearchParams();
+      if (meta.episodeId) qp.set("episode_id", String(meta.episodeId));
+      else qp.set("id", String(meta.id));
+      qp.set("server", "audio");
+
+      var res = await fetch("./api/get-token?" + qp.toString(), {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "X-Requested-With": "JJMovies" }
+      });
+      if (!res.ok) return [];
+      var data = await res.json();
+      return Array.isArray(data && data.tracks) ? data.tracks : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function triggerNativeVlc(hdUrl, saverUrl, title, audioTracks, seriesMeta) {
+    if (seriesMeta && seriesMeta.seriesTitle && Array.isArray(seriesMeta.episodes) && seriesMeta.episodes.length) {
+      syncSeriesEpisodesToNative(seriesMeta.seriesTitle, seriesMeta.episodes, seriesMeta.episodeId || "");
+    }
+    var safeTitle = String(title || "JJ Movies TV");
+    var audioJson = JSON.stringify(Array.isArray(audioTracks) ? audioTracks : []);
+
+    if (window.AndroidVlc && typeof window.AndroidVlc.playVideoWithAudio === "function") {
+      window.AndroidVlc.playVideoWithAudio(String(hdUrl || ""), String(saverUrl || ""), audioJson, safeTitle);
+      return true;
+    }
     if (window.AndroidVlc && typeof window.AndroidVlc.playVideo === "function") {
-      if (seriesMeta && seriesMeta.seriesTitle && Array.isArray(seriesMeta.episodes) && seriesMeta.episodes.length) {
-        syncSeriesEpisodesToNative(seriesMeta.seriesTitle, seriesMeta.episodes, seriesMeta.episodeId || "");
-      }
-      window.AndroidVlc.playVideo(String(url), String(title || "JJ Movies TV"));
+      window.AndroidVlc.playVideo(String(hdUrl || saverUrl || ""), safeTitle);
       return true;
     }
     return false;
@@ -453,56 +519,55 @@
     setTimeout(function () { tvIsLaunchingStream = false; }, 1500);
 
     try {
-      var playableUrl = "";
-      var isDirect = false;
+      var dual = splitDualLinks(chosen);
+      var serverNum = (meta && meta.server) ? String(meta.server) : "1";
 
-      if (/^https?:\/\//i.test(chosen) && (/[?&]sig=/i.test(chosen) || /\/h\/\d+\/[a-f0-9]+\//i.test(chosen))) {
-        playableUrl = chosen;
-        isDirect = true;
-      } else if (/pixeldrain\.com\/(?:u|api\/file)\//i.test(chosen) || /^[A-Za-z0-9_-]{6,20}$/.test(chosen)) {
-        var m = chosen.match(/pixeldrain\.com\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);
-        var pid = m ? m[1] : chosen;
-        playableUrl = "https://pixeldrain.com/api/file/" + pid;
-        isDirect = true;
-      } else if (isPrivateStream(chosen)) {
+      if (isPrivateStream(dual.hd) || isPrivateStream(chosen)) {
         showTvToast("🔊 Loading Dolby 5.1 Stream...");
-        var qp = new URLSearchParams();
-        if (meta && meta.id) qp.set("id", String(meta.id));
-        if (meta && meta.episodeId) qp.set("episode_id", String(meta.episodeId));
-        if (meta && meta.server) qp.set("server", String(meta.server));
+        var reqMeta = Object.assign({}, meta || {}, { server: serverNum });
+        var p1 = fetchSignedPart(reqMeta, "1").catch(function () { return null; });
+        var p2 = serverNum === "1"
+          ? fetchSignedPart(reqMeta, "2").catch(function () { return null; })
+          : Promise.resolve(null);
+        var pAud = fetchExtraAudioTracks(reqMeta);
 
-        var tokRes = await fetch("./api/get-token?" + qp.toString(), {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
-          headers: { "X-Requested-With": "JJMovies" }
-        });
-        if (!tokRes.ok) throw new Error("Token error (" + tokRes.status + ")");
-        var tokData = await tokRes.json();
-        if (!tokData || !tokData.url) throw new Error("Stream URL not found");
-        playableUrl = String(tokData.url).trim();
-        if (tokData.type === "external") {
-          playableUrl = normalizeEmbedUrl(playableUrl);
-          isDirect = isDirectMediaUrl(playableUrl);
-        } else {
-          isDirect = isDirectMediaUrl(playableUrl);
+        var resAll = await Promise.all([p1, p2, pAud]);
+        var d1 = resAll[0];
+        var d2 = resAll[1];
+        var audioTracks = Array.isArray(resAll[2]) ? resAll[2] : [];
+
+        if (!d1 || !d1.url) throw new Error("Stream URL not found");
+        var hdUrl = String(d1.url).trim();
+        var saverUrl = (d2 && d2.url && String(d2.url).trim() !== hdUrl) ? String(d2.url).trim() : "";
+
+        if (d1.type === "external" && !isDirectMediaUrl(hdUrl)) {
+          showTvToast("▶ Opening Stream Player...");
+          openTvEmbedPlayer(title, normalizeEmbedUrl(hdUrl), backupStream, meta);
+          return;
         }
-      } else {
-        playableUrl = normalizeEmbedUrl(chosen);
-        isDirect = isDirectMediaUrl(playableUrl);
+
+        if (!triggerNativeVlc(hdUrl, saverUrl, title, audioTracks, meta)) {
+          window.location.href = hdUrl;
+        }
+        return;
       }
 
-      if (isDirect) {
-        if (!triggerNativeVlc(playableUrl, title, meta)) {
-          if (typeof window.openServerSelection === "function") {
-            window.openServerSelection(title, playableUrl, backupStream, meta);
-          } else {
-            window.location.href = playableUrl;
-          }
-        }
+      if (/pixeldrain\.com\/(?:u|api\/file)\//i.test(dual.hd) || /^[A-Za-z0-9_-]{6,20}$/.test(dual.hd)) {
+        var m = dual.hd.match(/pixeldrain\.com\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/i);
+        var pid = m ? m[1] : dual.hd;
+        var pdUrl = "https://pixeldrain.com/api/file/" + pid;
+        var pdAud = await fetchExtraAudioTracks(meta);
+        if (!triggerNativeVlc(pdUrl, "", title, pdAud, meta)) window.location.href = pdUrl;
+        return;
+      }
+
+      var finalUrl = normalizeEmbedUrl(dual.hd);
+      if (isDirectMediaUrl(finalUrl)) {
+        var extAud = await fetchExtraAudioTracks(meta);
+        if (!triggerNativeVlc(finalUrl, "", title, extAud, meta)) window.location.href = finalUrl;
       } else {
         showTvToast("▶ Opening Stream Player...");
-        openTvEmbedPlayer(title, playableUrl, backupStream, meta);
+        openTvEmbedPlayer(title, finalUrl, backupStream, meta);
       }
     } catch (err) {
       if (backupStream && backupStream !== chosen) {
@@ -510,8 +575,6 @@
         var nextServer = (meta && meta.server === "2") ? "1" : "2";
         var nextMeta = Object.assign({}, meta || {}, { server: nextServer });
         resolveAndPlayInVlc(title, backupStream, "", nextMeta);
-      } else if (/^https?:\/\//i.test(chosen) && !triggerNativeVlc(chosen, title, meta)) {
-        openTvEmbedPlayer(title, normalizeEmbedUrl(chosen), "", meta);
       } else {
         showTvToast("Stream Error: " + (err && err.message ? err.message : "Failed"));
       }
@@ -684,7 +747,7 @@
     if (splash && !splash.classList.contains("hide")) {
       setTimeout(function () {
         splash.classList.add("hide");
-      }, 450);
+      }, 400);
     }
   }
 
@@ -730,10 +793,12 @@
     var hero = document.getElementById("jjTvHero");
     var rows = document.getElementById("jjTvRows");
     var searchPanel = document.getElementById("jjTvSearchPanel");
+    var noteBar = document.getElementById("jjTvLiveNoteBar");
 
     if (navKey === "search") {
       if (hero) hero.style.display = "none";
       if (rows) rows.style.display = "none";
+      if (noteBar) noteBar.style.display = "none";
       if (searchPanel) searchPanel.classList.add("open");
       renderTvSearchResults();
       scrollMainToTop();
@@ -743,6 +808,7 @@
     }
 
     if (searchPanel) searchPanel.classList.remove("open");
+    if (noteBar) noteBar.style.display = "flex";
     if (hero) hero.style.display = "block";
     if (rows) rows.style.display = "block";
 
@@ -1500,27 +1566,17 @@
     hideSplashScreen();
   }
 
-  var origApply = window.applyMoviesData;
-  window.applyMoviesData = function (data) {
-    if (typeof origApply === "function") {
-      try { origApply(data); } catch (e) {}
-    }
-    ingestMovies(data);
-  };
-
   buildTvShell();
   checkTvAppUpdates();
+  loadTvLiveNotes();
 
-  if (Array.isArray(window.movies) && window.movies.length) {
-    ingestMovies(window.movies);
-  } else {
-    fetch("./api/movies?type=movies", { cache: "no-store" })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (!tvAllItems.length) ingestMovies(data);
-      })
-      .catch(function () {
-        hideSplashScreen();
-      });
-  }
+  fetch("./api/movies?type=movies", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      ingestMovies(data);
+    })
+    .catch(function () {
+      hideSplashScreen();
+      showTvToast("No internet connection");
+    });
 })();
