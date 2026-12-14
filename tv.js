@@ -3,6 +3,7 @@
 
   var TMDB_API_KEY = "5a43b1e87a10078ffb8f8e43df5e546e";
   var TMDB_CACHE_KEY = "jj_tmdb_tv_cache_v1";
+  var MOVIES_CACHE_KEY = "jj_tv_movies_cache_v2";
 
   function isTvEnvironment() {
     if (window.__JJ_LOCAL_TV__) return true;
@@ -49,7 +50,12 @@
     if (!el) {
       el = document.createElement("div");
       el.id = "jjTvToast";
-      el.style.cssText = "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);pointer-events:none;transition:opacity 0.2s ease;";
+      el.style.cssText =
+        "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;" +
+        "background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;" +
+        "padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;" +
+        "box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);" +
+        "pointer-events:none;transition:opacity 0.2s ease;";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -60,6 +66,75 @@
     }, 2200);
   }
 
+  // ---------- Offline Signal Bar & Fullscreen Retry Screen ----------
+  function showTvOfflineScreen(isFullBlock) {
+    var bar = document.getElementById("jjOfflineBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "jjOfflineBar";
+      bar.style.cssText =
+        "position:fixed;top:16px;right:28px;z-index:999996;background:#e50914;color:#fff;" +
+        "font-size:13px;font-weight:800;padding:8px 18px;border-radius:999px;" +
+        "box-shadow:0 8px 24px rgba(0,0,0,0.8);white-space:nowrap;";
+      bar.textContent = "📡 Offline Mode — No Internet";
+      document.body.appendChild(bar);
+    }
+    bar.style.display = "block";
+
+    if (!isFullBlock) return;
+
+    var screen = document.getElementById("jjTvOfflineScreen");
+    if (!screen) {
+      screen = document.createElement("div");
+      screen.id = "jjTvOfflineScreen";
+      screen.style.cssText =
+        "position:fixed;inset:0;z-index:999994;background:#080b12;color:#fff;" +
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+        "text-align:center;padding:36px;";
+      screen.innerHTML =
+        '<div style="font-size:64px;margin-bottom:14px;">📡</div>' +
+        '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:12px;">JJ MOVIES TV</div>' +
+        '<h2 style="margin:0 0 10px;font-size:28px;font-weight:900;">No Internet Connection</h2>' +
+        '<p style="margin:0 0 26px;color:#94a3b8;font-size:15px;max-width:440px;line-height:1.5;">' +
+          'TV Wi-Fi / Internet check chesi Retry nokkandi. Movie details &amp; Dolby 5.1 streaming kosam internet avasaram.' +
+        '</p>' +
+        '<button type="button" id="jjTvOfflineRetryBtn" class="jj-det-btn primary" style="min-width:220px;">↻ Retry Connection</button>';
+      document.body.appendChild(screen);
+
+      var retryBtn = document.getElementById("jjTvOfflineRetryBtn");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", function () {
+          showTvToast("⚡ Checking connection...");
+          loadTvCatalog();
+          checkTvAppUpdates();
+          loadTvLiveNotes();
+        });
+      }
+    }
+    screen.style.display = "flex";
+    var btn = document.getElementById("jjTvOfflineRetryBtn");
+    if (btn) setTvFocus(btn);
+  }
+
+  function hideTvOfflineScreen() {
+    var bar = document.getElementById("jjOfflineBar");
+    if (bar) bar.style.display = "none";
+    var screen = document.getElementById("jjTvOfflineScreen");
+    if (screen) screen.style.display = "none";
+  }
+
+  window.addEventListener("offline", function () {
+    showTvOfflineScreen(tvAllItems.length === 0);
+  });
+
+  window.addEventListener("online", function () {
+    hideTvOfflineScreen();
+    loadTvCatalog();
+    checkTvAppUpdates();
+    loadTvLiveNotes();
+  });
+
+  // ---------- TV Admin Version Control & Maintenance ----------
   function getTvVersionCode() {
     try {
       if (window.AndroidTV && typeof window.AndroidTV.getAppVersionCode === "function") {
@@ -79,7 +154,7 @@
     if (!val) return "";
     if (/^https?:\/\//i.test(val)) return val;
     if (val.indexOf("./") === 0 || val.indexOf("/") === 0) {
-      return window.location.origin + "/" + val.replace(/^\.?\//, "");
+      return "https://jj-movies.pages.dev/" + val.replace(/^\.?\//, "");
     }
     return "https://" + val;
   }
@@ -91,7 +166,9 @@
 
     var overlay = document.createElement("div");
     overlay.id = "jjTvUpdateOverlay";
-    overlay.style.cssText = "position:fixed;inset:0;z-index:999995;background:rgba(6,10,20,0.96);display:flex;align-items:center;justify-content:center;padding:32px;";
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:999995;background:rgba(6,10,20,0.96);" +
+      "display:flex;align-items:center;justify-content:center;padding:32px;";
 
     var actionsHtml = "";
     if (cfg.downloadUrl) {
@@ -176,7 +253,7 @@
 
           showTvUpdateOverlay({
             icon: "🚀",
-            title: cfg.update_title || "Update New App",
+            title: cfg.update_title || "Update JJ Movies TV",
             message: cfg.update_message || "New version of JJ Movies TV is available. Please update to continue.",
             downloadUrl: finalUrl,
             strict: cfg.force_update !== false
@@ -186,6 +263,7 @@
       .catch(function () {});
   }
 
+  // ---------- Live [TV] Note Bar ----------
   function loadTvLiveNotes() {
     fetch("./api/movies?type=messages", { cache: "no-store" })
       .then(function (r) { return r.json(); })
@@ -243,6 +321,7 @@
     }
   }
 
+  // ---------- Stream & Dolby Helpers ----------
   function isPlayableItem(m) {
     if (!m) return false;
     if (String(m.type || m.content_type || "").toLowerCase() === "series") return true;
@@ -271,7 +350,8 @@
       m.title,
       m.description,
       m.pinLabel || m.pin_label,
-      m.category
+      m.category,
+      m.audioBadge || m.audio_badge
     ].join(" ");
 
     return /dolby|atmos|ddp|dd\+|eac3|ac3|5\.1/i.test(blob);
@@ -401,11 +481,17 @@
     }
   }
 
-  function openTvEmbedPlayer(title, embedUrl, backupStream, meta) {
-    if (window.AndroidTV && typeof window.AndroidTV.openEmbedPlayer === "function") {
-      window.AndroidTV.openEmbedPlayer(embedUrl, title || "JJ Movies TV");
+  function openTvEmbedPlayer(title, embedUrl) {
+    var cleanEmbed = normalizeEmbedUrl(embedUrl);
+    if (window.AndroidVlc && typeof window.AndroidVlc.playEmbedInVlc === "function") {
+      window.AndroidVlc.playEmbedInVlc(cleanEmbed, title || "JJ Movies TV");
       return;
     }
+    if (window.AndroidTV && typeof window.AndroidTV.playEmbedInVlc === "function") {
+      window.AndroidTV.playEmbedInVlc(cleanEmbed, title || "JJ Movies TV");
+      return;
+    }
+
     closeTvEmbedPlayer();
     tvLastFocusedBeforeEmbed = document.querySelector(".tv-focused") || document.activeElement;
 
@@ -417,7 +503,7 @@
         '<div style="color:#fff;font-size:16px;font-weight:800;">' + esc(title || "JJ Movies TV") + '</div>' +
         '<button type="button" id="jjTvEmbedCloseBtn" style="background:#e50914;color:#fff;border:2px solid #fff;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:900;cursor:pointer;">✕ Close</button>' +
       '</div>' +
-      '<iframe src="' + esc(embedUrl) + '" allowfullscreen style="width:100%;height:100%;border:0;flex:1;background:#000;"></iframe>';
+      '<iframe src="' + esc(cleanEmbed) + '" allowfullscreen referrerpolicy="origin" style="width:100%;height:100%;border:0;flex:1;background:#000;"></iframe>';
     document.body.appendChild(modal);
     var closeBtn = document.getElementById("jjTvEmbedCloseBtn");
     if (closeBtn) {
@@ -523,7 +609,7 @@
       var serverNum = (meta && meta.server) ? String(meta.server) : "1";
 
       if (isPrivateStream(dual.hd) || isPrivateStream(chosen)) {
-        showTvToast("🔊 Loading Dolby 5.1 Stream...");
+        showTvToast("🔊 Loading True Dolby 5.1 Stream...");
         var reqMeta = Object.assign({}, meta || {}, { server: serverNum });
         var p1 = fetchSignedPart(reqMeta, "1").catch(function () { return null; });
         var p2 = serverNum === "1"
@@ -540,9 +626,9 @@
         var hdUrl = String(d1.url).trim();
         var saverUrl = (d2 && d2.url && String(d2.url).trim() !== hdUrl) ? String(d2.url).trim() : "";
 
-        if (d1.type === "external" && !isDirectMediaUrl(hdUrl)) {
-          showTvToast("▶ Opening Stream Player...");
-          openTvEmbedPlayer(title, normalizeEmbedUrl(hdUrl), backupStream, meta);
+        if ((d1.type === "external" || !isDirectMediaUrl(hdUrl)) && !isDirectMediaUrl(hdUrl)) {
+          showTvToast("⚡ Opening in JJ TV Player...");
+          openTvEmbedPlayer(title, hdUrl);
           return;
         }
 
@@ -566,8 +652,8 @@
         var extAud = await fetchExtraAudioTracks(meta);
         if (!triggerNativeVlc(finalUrl, "", title, extAud, meta)) window.location.href = finalUrl;
       } else {
-        showTvToast("▶ Opening Stream Player...");
-        openTvEmbedPlayer(title, finalUrl, backupStream, meta);
+        showTvToast("⚡ Extracting stream for JJ TV Player...");
+        openTvEmbedPlayer(title, finalUrl);
       }
     } catch (err) {
       if (backupStream && backupStream !== chosen) {
@@ -581,25 +667,8 @@
     }
   }
 
-  function getCustomLogoSrc() {
-    try {
-      if (window.__JJ_APP_LOGO__) return window.__JJ_APP_LOGO__;
-      if (window.AndroidTV && typeof window.AndroidTV.getAppLogo === "function") {
-        var logoData = window.AndroidTV.getAppLogo();
-        if (logoData && logoData.indexOf("data:image") === 0) {
-          window.__JJ_APP_LOGO__ = logoData;
-          return logoData;
-        }
-      }
-    } catch (e) {}
-    return "";
-  }
-
+  // ---------- Brand Logo ----------
   function getJjSvgLogo(size) {
-    var customSrc = getCustomLogoSrc();
-    if (customSrc) {
-      return '<img src="' + customSrc + '" alt="JJ Movies" style="width:' + size + 'px;height:' + size + 'px;object-fit:contain;border-radius:22%;display:block;position:relative;z-index:2;" />';
-    }
     return (
       '<svg width="' + size + '" height="' + size + '" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:relative;z-index:2;">' +
         '<defs>' +
@@ -614,57 +683,9 @@
     );
   }
 
-  function injectTvRedWhiteTheme() {
-    if (document.getElementById("jjTvRedWhiteTheme")) return;
-    var st = document.createElement("style");
-    st.id = "jjTvRedWhiteTheme";
-    st.textContent =
-      "*:focus, .tv-focus, .tv-focused, .jj-tv-card.tv-focused, .jj-det-btn.tv-focused, .jj-tv-nav-item.tv-focused, .jj-det-ep-card.tv-focused, .jj-det-season-tab.tv-focused, .jj-btn-play-white.tv-focused, .jj-btn-info-dark.tv-focused {" +
-        "outline: 3px solid #ffffff !important;" +
-        "outline-offset: 2px !important;" +
-        "border-color: #ffffff !important;" +
-        "box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.78), 0 10px 28px rgba(0, 0, 0, 0.85) !important;" +
-        "transform: scale(1.04) !important;" +
-        "transition: transform 0.14s ease, box-shadow 0.14s ease !important;" +
-      "}" +
-      ".jj-det-btn.primary, .jj-btn-play-white {" +
-        "background: #ffffff !important;" +
-        "color: #0b0f19 !important;" +
-        "border: 2px solid #ffffff !important;" +
-        "font-weight: 900 !important;" +
-      "}" +
-      ".jj-det-btn.primary.tv-focused, .jj-btn-play-white.tv-focused {" +
-        "background: #e50914 !important;" +
-        "color: #ffffff !important;" +
-        "border-color: #ffffff !important;" +
-      "}" +
-      ".jj-det-btn, .jj-btn-info-dark {" +
-        "background: rgba(255, 255, 255, 0.12) !important;" +
-        "color: #f8fafc !important;" +
-        "border: 1.5px solid rgba(255, 255, 255, 0.22) !important;" +
-      "}" +
-      ".jj-det-btn.tv-focused, .jj-btn-info-dark.tv-focused {" +
-        "background: rgba(229, 9, 20, 0.28) !important;" +
-        "color: #ffffff !important;" +
-      "}" +
-      ".jj-tag-dolby, .jj-det-badge.dolby, .jj-card-dolby-pill, .jj-dolby-pill-badge {" +
-        "background: linear-gradient(135deg, #f59e0b, #d97706) !important;" +
-        "color: #0b0f19 !important;" +
-        "border: none !important;" +
-        "font-weight: 900 !important;" +
-      "}" +
-      ".jj-det-audio-line.dolby { color: #fbbf24 !important; }" +
-      ".jj-tv-nav-item.active {" +
-        "background: rgba(229, 9, 20, 0.22) !important;" +
-        "color: #ffffff !important;" +
-        "border-left: 3px solid #e50914 !important;" +
-      "}";
-    document.head.appendChild(st);
-  }
-
+  // ---------- TV Cinema Shell ----------
   function buildTvShell() {
     document.body.classList.add("jj-tv-active");
-    injectTvRedWhiteTheme();
 
     if (!document.getElementById("jjTvSplash")) {
       var dots = "";
@@ -678,6 +699,7 @@
           '<div class="jj-splash-glow"></div>' +
           getJjSvgLogo(106) +
         '</div>' +
+        '<div style="color:#fbbf24;font-size:12px;font-weight:900;letter-spacing:3px;">TRUE DOLBY 5.1 • CINEMA TV</div>' +
         '<div class="jj-dot-spinner">' + dots + '</div>';
       document.body.appendChild(splash);
     }
@@ -747,7 +769,7 @@
     if (splash && !splash.classList.contains("hide")) {
       setTimeout(function () {
         splash.classList.add("hide");
-      }, 400);
+      }, 450);
     }
   }
 
@@ -766,7 +788,7 @@
         description: item.description || "",
         pinned: Boolean(item.pinned || item.is_pinned === true),
         pinLabel: String(item.pinLabel || item.pin_label || "").trim(),
-        linkType: String(item.linkType || item.link_type || "token").toLowerCase().trim(),
+        audioBadge: String(item.audioBadge || item.audio_badge || "").trim(),
         trailer: item.trailer || item.trailer_url || "",
         stream1: s1,
         stream2: s2
@@ -940,7 +962,7 @@
     heroEl.classList.toggle("dolby-spotlight", Boolean(movie.isDolby));
     var bgUrl = tmdb.backdrop;
     var descText = tmdb.overview || (movie.isDolby
-      ? "Experience cinema-grade Dolby 5.1 Surround Audio & crisp HD streaming on JJ Movies TV."
+      ? "Experience cinema-grade True Dolby 5.1 Surround Audio & crisp HD streaming on JJ Movies TV."
       : "Stream in Full HD with instant playback on JJ Movies TV.");
     var dotsHtml = tvHeroItems.map(function (_, i) {
       return '<span class="jj-hero-dot' + (i === idx ? " active" : "") + '"></span>';
@@ -1032,7 +1054,7 @@
       var badgeWrap = document.createElement("div");
       badgeWrap.className = "jj-dolby-row-meta";
       badgeWrap.innerHTML =
-        '<span class="jj-dolby-pill-badge">5.1 SURROUND</span>' +
+        '<span class="jj-dolby-pill-badge">TRUE 5.1 SURROUND</span>' +
         '<span class="jj-dolby-count-tag">' + items.length + (items.length === 1 ? " title" : " titles") + '</span>';
       header.appendChild(badgeWrap);
     }
@@ -1094,10 +1116,10 @@
     var det = document.getElementById("jjTvDetails");
     if (!det) return;
     var bgUrl = tmdb.backdrop;
-    var descText = tmdb.overview || "Watch in high definition with instant streaming on JJ Movies TV.";
+    var descText = tmdb.overview || "Watch in high definition with True Dolby 5.1 streaming on JJ Movies TV.";
     var isSeriesItem = movie.type === "series";
     var audioLabel = movie.isDolby
-      ? "🔊 Dolby 5.1 Surround Audio • Multi-Channel Theatre Stream"
+      ? "🔊 True Dolby 5.1 / DD+ Surround Audio • Bitstream Passthrough Ready"
       : "Stereo HD Audio • Direct Stream";
 
     var actionsHtml = "";
@@ -1245,6 +1267,9 @@
 
         area.innerHTML = tabsHtml + gridHtml;
 
+        var firstEp = area.querySelector(".jj-det-ep-card");
+        if (firstEp) setTvFocus(firstEp);
+
         area.querySelectorAll(".jj-det-season-tab").forEach(function (tab) {
           tab.addEventListener("click", function () {
             activeSeason = Number(tab.getAttribute("data-s"));
@@ -1305,6 +1330,7 @@
     });
   }
 
+  // ---------- TV Remote D-Pad Navigation Engine ----------
   function setTvFocus(el) {
     if (!el) return;
     document.querySelectorAll(".tv-focused").forEach(function (prev) {
@@ -1394,6 +1420,13 @@
   }
 
   function navigateDpad(dir) {
+    var offScreen = document.getElementById("jjTvOfflineScreen");
+    if (offScreen && offScreen.style.display === "flex") {
+      var retry = document.getElementById("jjTvOfflineRetryBtn");
+      if (retry) setTvFocus(retry);
+      return;
+    }
+
     var updOverlay = document.getElementById("jjTvUpdateOverlay");
     if (updOverlay) {
       var uBtns = getVisibleItems(updOverlay, "button");
@@ -1566,17 +1599,33 @@
     hideSplashScreen();
   }
 
+  function loadTvCatalog() {
+    fetch("./api/movies?type=movies", { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        try { localStorage.setItem(MOVIES_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+        hideTvOfflineScreen();
+        ingestMovies(data);
+      })
+      .catch(function () {
+        try {
+          var cached = JSON.parse(localStorage.getItem(MOVIES_CACHE_KEY) || "null");
+          if (Array.isArray(cached) && cached.length) {
+            ingestMovies(cached);
+            showTvOfflineScreen(false);
+            return;
+          }
+        } catch (e) {}
+        hideSplashScreen();
+        showTvOfflineScreen(true);
+      });
+  }
+
   buildTvShell();
   checkTvAppUpdates();
   loadTvLiveNotes();
-
-  fetch("./api/movies?type=movies", { cache: "no-store" })
-    .then(function (r) { return r.json(); })
-    .then(function (data) {
-      ingestMovies(data);
-    })
-    .catch(function () {
-      hideSplashScreen();
-      showTvToast("No internet connection");
-    });
+  loadTvCatalog();
 })();
