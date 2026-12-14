@@ -823,6 +823,12 @@ jobs:
           mkdir -p $RES/values $RES/drawable
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0D14</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
 
+          for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
+            if [ -f "$f" ]; then
+              sed -i 's#@mipmap/ic_launcher_background#@color/ic_launcher_background#g' "$f"
+            fi
+          done
+
           cat << 'EOF' > $RES/drawable/tv_banner.xml
           <?xml version="1.0" encoding="utf-8"?>
           <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
