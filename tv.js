@@ -46,6 +46,20 @@
     });
   }
 
+  function applySmartMediaOrientation(mediaWrap, imgEl) {
+    if (!mediaWrap || !imgEl) return;
+    function check() {
+      if (!imgEl.naturalWidth || !imgEl.naturalHeight) return;
+      var isPortrait = imgEl.naturalHeight >= imgEl.naturalWidth;
+      mediaWrap.classList.toggle("portrait-mode", isPortrait);
+    }
+    imgEl.onload = check;
+    imgEl.onerror = function () {
+      mediaWrap.style.display = "none";
+    };
+    if (imgEl.complete && imgEl.naturalWidth > 0) check();
+  }
+
   function showTvToast(msg) {
     var el = document.getElementById("jjTvToast");
     if (!el) {
@@ -53,7 +67,7 @@
       el.id = "jjTvToast";
       el.style.cssText =
         "position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:999998;" +
-        "background:rgba(12,14,20,0.96);border:1.5px solid #e50914;color:#fff;" +
+        "background:rgba(12,12,16,0.96);border:1.5px solid #e50914;color:#fff;" +
         "padding:12px 24px;border-radius:12px;font-size:15px;font-weight:800;" +
         "box-shadow:0 0 24px rgba(229,9,20,0.45),0 12px 32px rgba(0,0,0,0.9);" +
         "pointer-events:none;transition:opacity 0.2s ease;";
@@ -87,11 +101,11 @@
     var overlay = document.createElement("div");
     overlay.id = "jjTvExitOverlay";
     overlay.style.cssText =
-      "position:fixed;inset:0;z-index:999997;background:rgba(4,7,14,0.88);" +
+      "position:fixed;inset:0;z-index:999997;background:rgba(0,0,0,0.88);" +
       "display:flex;align-items:center;justify-content:center;padding:32px;";
 
     overlay.innerHTML =
-      '<div style="width:100%;max-width:440px;background:#111827;border:2px solid rgba(229,9,20,0.65);border-radius:20px;padding:30px 26px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
+      '<div style="width:100%;max-width:440px;background:#121217;border:2px solid rgba(229,9,20,0.7);border-radius:20px;padding:30px 26px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
         '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:14px;">JJ MOVIES TV</div>' +
         '<h2 style="margin:0 0 10px;font-size:24px;font-weight:900;color:#fff;">Exit JJ Movies TV?</h2>' +
         '<p style="margin:0 0 24px;font-size:14.5px;line-height:1.5;color:#cbd5e1;">Do you want to stay or exit the app?</p>' +
@@ -145,14 +159,14 @@
       screen = document.createElement("div");
       screen.id = "jjTvOfflineScreen";
       screen.style.cssText =
-        "position:fixed;inset:0;z-index:999994;background:#080b12;color:#fff;" +
+        "position:fixed;inset:0;z-index:999994;background:#08080b;color:#fff;" +
         "display:flex;flex-direction:column;align-items:center;justify-content:center;" +
         "text-align:center;padding:36px;";
       screen.innerHTML =
         '<div style="font-size:64px;margin-bottom:14px;">📡</div>' +
         '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:12px;">JJ MOVIES TV</div>' +
         '<h2 style="margin:0 0 10px;font-size:28px;font-weight:900;">No Internet Connection</h2>' +
-        '<p style="margin:0 0 26px;color:#94a3b8;font-size:15px;max-width:440px;line-height:1.5;">' +
+        '<p style="margin:0 0 26px;color:#a1a1aa;font-size:15px;max-width:440px;line-height:1.5;">' +
           'TV Wi-Fi / Internet check chesi Retry nokkandi. Movie details &amp; Dolby 5.1 streaming kosam internet avasaram.' +
         '</p>' +
         '<button type="button" id="jjTvOfflineRetryBtn" class="jj-det-btn primary" style="min-width:220px;">↻ Retry Connection</button>';
@@ -224,7 +238,7 @@
     var overlay = document.createElement("div");
     overlay.id = "jjTvUpdateOverlay";
     overlay.style.cssText =
-      "position:fixed;inset:0;z-index:999995;background:rgba(6,10,20,0.96);" +
+      "position:fixed;inset:0;z-index:999995;background:rgba(0,0,0,0.94);" +
       "display:flex;align-items:center;justify-content:center;padding:32px;";
 
     var actionsHtml = "";
@@ -238,7 +252,7 @@
     }
 
     overlay.innerHTML =
-      '<div style="width:100%;max-width:520px;background:#111827;border:2px solid rgba(229,9,20,0.6);border-radius:20px;padding:32px 28px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
+      '<div style="width:100%;max-width:520px;background:#121217;border:2px solid rgba(229,9,20,0.65);border-radius:20px;padding:32px 28px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
         '<div style="font-size:48px;margin-bottom:10px;">' + esc(cfg.icon || "🚀") + '</div>' +
         '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:14px;">JJ MOVIES TV</div>' +
         '<h2 style="margin:0 0 10px;font-size:24px;font-weight:900;color:#fff;">' + esc(cfg.title) + '</h2>' +
@@ -350,8 +364,8 @@
       bar.id = "jjTvLiveNoteBar";
       bar.style.cssText =
         "display:flex;align-items:center;gap:12px;margin-top:16px;padding:10px 18px;" +
-        "background:linear-gradient(90deg,rgba(229,9,20,0.24),rgba(14,18,30,0.96) 55%,rgba(229,9,20,0.14));" +
-        "border:1.5px solid rgba(229,9,20,0.6);border-left:4px solid #e50914;border-radius:10px;";
+        "background:linear-gradient(90deg,rgba(229,9,20,0.26),rgba(16,16,20,0.96) 55%,rgba(229,9,20,0.14));" +
+        "border:1.5px solid rgba(229,9,20,0.55);border-left:4px solid #e50914;border-radius:10px;";
       if (tvHero && tvHero.parentNode === tvMain) tvMain.insertBefore(bar, tvHero);
       else tvMain.prepend(bar);
     }
@@ -363,7 +377,7 @@
       bar.innerHTML =
         '<span style="background:#e50914;color:#fff;font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 10px;border-radius:5px;flex-shrink:0;">📢 UPDATE</span>' +
         '<div style="color:#f8fafc;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;">' +
-          (cleanTitle ? '<strong style="color:#fbbf24;margin-right:6px;">' + esc(cleanTitle) + ':</strong>' : '') +
+          (cleanTitle ? '<strong style="color:#ff4d5a;margin-right:6px;">' + esc(cleanTitle) + ':</strong>' : '') +
           esc(cleanBody) +
         '</div>';
     }
@@ -756,7 +770,7 @@
           '<div class="jj-splash-glow"></div>' +
           getJjSvgLogo(106) +
         '</div>' +
-        '<div style="color:#fbbf24;font-size:12px;font-weight:900;letter-spacing:3px;">TRUE DOLBY 5.1 • CINEMA TV</div>' +
+        '<div style="color:#ff4d5a;font-size:12px;font-weight:900;letter-spacing:3px;">TRUE DOLBY 5.1 • CINEMA TV</div>' +
         '<div class="jj-dot-spinner">' + dots + '</div>';
       document.body.appendChild(splash);
     }
@@ -1018,7 +1032,7 @@
     if (!heroEl || !movie) return;
     heroEl.style.display = "block";
     heroEl.classList.toggle("dolby-spotlight", Boolean(movie.isDolby));
-    var bgUrl = tmdb.backdrop;
+    var bgUrl = tmdb.backdrop || tmdb.poster || "";
     var descText = tmdb.overview || (movie.isDolby
       ? "Experience cinema-grade True Dolby 5.1 Surround Audio & crisp HD streaming on JJ Movies TV."
       : "Stream in Full HD with instant playback on JJ Movies TV.");
@@ -1031,14 +1045,19 @@
     var hadHeroFocus = (curFocusedId === "jjHeroPlayBtn" || curFocusedId === "jjHeroInfoBtn");
 
     heroEl.innerHTML =
-      (bgUrl ? '<img class="jj-hero-bg" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' : '') +
+      (bgUrl
+        ? '<div class="jj-hero-media" id="jjHeroMediaWrap">' +
+            '<img class="jj-hero-bg-blur" src="' + esc(bgUrl) + '" alt="" aria-hidden="true">' +
+            '<img class="jj-hero-bg" id="jjHeroBgImg" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' +
+          '</div>'
+        : '') +
       '<div class="jj-hero-gradient"></div>' +
       '<div class="jj-hero-content">' +
         '<div class="jj-hero-brand-tag">' +
           '<span class="jj-tag-red">' + esc(movie.pinLabel || (movie.type === "series" ? "JJ SERIES" : "JJ FILM")) + '</span>' +
           (movie.isDolby ? '<span class="jj-tag-dolby">🔊 DOLBY 5.1 SURROUND</span>' : '') +
           '<span class="jj-tag-meta">HD</span>' +
-          (tmdb.vote ? '<span class="jj-tag-meta" style="color:#facc15;">★ ' + esc(tmdb.vote) + '</span>' : '') +
+          (tmdb.vote ? '<span class="jj-tag-meta" style="color:#ff4d5a;">★ ' + esc(tmdb.vote) + '</span>' : '') +
           (movie.year ? '<span class="jj-tag-meta">' + esc(movie.year) + '</span>' : '') +
           (movie.runtime ? '<span class="jj-tag-meta">' + esc(movie.runtime) + '</span>' : '') +
         '</div>' +
@@ -1048,8 +1067,10 @@
           '<button type="button" id="jjHeroPlayBtn" class="jj-btn-play-white">▶ Play Now</button>' +
           '<button type="button" id="jjHeroInfoBtn" class="jj-btn-info-dark">ⓘ Details</button>' +
         '</div>' +
-        '<div class="jj-hero-dots">' + dotsHtml + '</div>' +
-      '</div>';
+      '</div>' +
+      '<div class="jj-hero-dots">' + dotsHtml + '</div>';
+
+    applySmartMediaOrientation(document.getElementById("jjHeroMediaWrap"), document.getElementById("jjHeroBgImg"));
 
     var playBtn = document.getElementById("jjHeroPlayBtn");
     var infoBtn = document.getElementById("jjHeroInfoBtn");
@@ -1175,7 +1196,7 @@
   function paintDetailsView(movie, tmdb) {
     var det = document.getElementById("jjTvDetails");
     if (!det) return;
-    var bgUrl = tmdb.backdrop;
+    var bgUrl = tmdb.backdrop || tmdb.poster || "";
     var descText = tmdb.overview || "Watch in high definition with True Dolby 5.1 streaming on JJ Movies TV.";
     var isSeriesItem = movie.type === "series";
     var audioLabel = movie.isDolby
@@ -1195,7 +1216,12 @@
     actionsHtml += '<button type="button" id="jjDetBackBtn" class="jj-det-btn">← Back</button>';
 
     det.innerHTML =
-      (bgUrl ? '<img class="jj-det-backdrop" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' : '') +
+      (bgUrl
+        ? '<div class="jj-det-media" id="jjDetMediaWrap">' +
+            '<img class="jj-det-backdrop-blur" src="' + esc(bgUrl) + '" alt="" aria-hidden="true">' +
+            '<img class="jj-det-backdrop" id="jjDetBgImg" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' +
+          '</div>'
+        : '') +
       '<div class="jj-det-vignette"></div>' +
       '<div class="jj-det-body">' +
         '<div class="jj-det-top-brand">' +
@@ -1206,7 +1232,7 @@
         '<h1 class="jj-det-title">' + esc(movie.title) + '</h1>' +
         '<div class="jj-det-meta-row">' +
           (movie.year ? '<span>' + esc(movie.year) + '</span>' : '') +
-          (tmdb.vote ? '<span style="color:#facc15;">★ ' + esc(tmdb.vote) + ' TMDB</span>' : '') +
+          (tmdb.vote ? '<span style="color:#ff4d5a;">★ ' + esc(tmdb.vote) + ' TMDB</span>' : '') +
           '<span class="jj-det-badge">U/A 13+</span>' +
           (movie.runtime ? '<span>' + esc(movie.runtime) + '</span>' : '') +
           '<span class="jj-det-badge">HD</span>' +
@@ -1215,9 +1241,11 @@
         '<div class="jj-det-audio-line' + (movie.isDolby ? " dolby" : "") + '">' + esc(audioLabel) + '</div>' +
         '<p class="jj-det-desc">' + esc(descText) + '</p>' +
         '<div class="jj-det-actions">' + actionsHtml + '</div>' +
-        (isSeriesItem ? '<div id="jjDetSeriesArea"><p style="color:#94a3b8;">Loading episodes...</p></div>' : '') +
+        (isSeriesItem ? '<div id="jjDetSeriesArea"><p style="color:#a1a1aa;">Loading episodes...</p></div>' : '') +
         '<div id="jjDetMoreLike"></div>' +
       '</div>';
+
+    applySmartMediaOrientation(document.getElementById("jjDetMediaWrap"), document.getElementById("jjDetBgImg"));
 
     var playMain = document.getElementById("jjDetPlayMain");
     if (playMain) {
@@ -1269,15 +1297,14 @@
         if (!det.classList.contains("open")) return;
         var titleEl = det.querySelector(".jj-det-title");
         if (titleEl && titleEl.textContent === movie.title) {
-          var bgEl = det.querySelector(".jj-det-backdrop");
-          if (fresh.backdrop && !bgEl) {
-            var img = document.createElement("img");
-            img.className = "jj-det-backdrop";
-            img.src = fresh.backdrop;
-            img.alt = movie.title;
-            det.prepend(img);
-          } else if (bgEl && fresh.backdrop) {
-            bgEl.src = fresh.backdrop;
+          var freshUrl = fresh.backdrop || fresh.poster || "";
+          var mediaWrap = document.getElementById("jjDetMediaWrap");
+          var bgEl = document.getElementById("jjDetBgImg");
+          var blurEl = det.querySelector(".jj-det-backdrop-blur");
+          if (freshUrl && bgEl) {
+            bgEl.src = freshUrl;
+            if (blurEl) blurEl.src = freshUrl;
+            applySmartMediaOrientation(mediaWrap, bgEl);
           }
           var descEl = det.querySelector(".jj-det-desc");
           if (descEl && fresh.overview) descEl.textContent = fresh.overview;
@@ -1293,7 +1320,7 @@
       var res = await fetch("./api/movies?type=episodes&movie_id=" + encodeURIComponent(movie.id), { cache: "no-store" });
       var eps = await res.json();
       if (!Array.isArray(eps) || !eps.length) {
-        area.innerHTML = '<p style="color:#94a3b8;">No episodes available yet.</p>';
+        area.innerHTML = '<p style="color:#a1a1aa;">No episodes available yet.</p>';
         return;
       }
 
