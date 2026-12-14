@@ -24,6 +24,7 @@
   var tvNoteRotateTimer = null;
   var tvLastFocusedBeforeDetails = null;
   var tvLastFocusedBeforeEmbed = null;
+  var tvLastFocusedBeforeExit = null;
   var tvTmdbMemoryCache = {};
   var tvIsLaunchingStream = false;
   var tvLastEnterMs = 0;
@@ -64,6 +65,62 @@
     el._t = setTimeout(function () {
       el.style.opacity = "0";
     }, 2200);
+  }
+
+  // ---------- Stay / Exit Confirmation Dialog ----------
+  function closeTvExitDialog() {
+    var overlay = document.getElementById("jjTvExitOverlay");
+    if (overlay) overlay.remove();
+    if (tvLastFocusedBeforeExit && document.body.contains(tvLastFocusedBeforeExit)) {
+      setTvFocus(tvLastFocusedBeforeExit);
+    } else {
+      var fallback = document.getElementById("jjHeroPlayBtn") || document.querySelector(".jj-tv-card");
+      if (fallback) setTvFocus(fallback);
+    }
+  }
+
+  function openTvExitDialog() {
+    if (document.getElementById("jjTvExitOverlay")) return;
+    tvLastFocusedBeforeExit = document.querySelector(".tv-focused") || document.activeElement;
+
+    var host = document.getElementById("jjTvApp") || document.body;
+    var overlay = document.createElement("div");
+    overlay.id = "jjTvExitOverlay";
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:999997;background:rgba(4,7,14,0.88);" +
+      "display:flex;align-items:center;justify-content:center;padding:32px;";
+
+    overlay.innerHTML =
+      '<div style="width:100%;max-width:440px;background:#111827;border:2px solid rgba(229,9,20,0.65);border-radius:20px;padding:30px 26px;text-align:center;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.95);">' +
+        '<div style="display:inline-block;background:#e50914;color:#fff;font-size:11px;font-weight:900;letter-spacing:1.4px;padding:4px 12px;border-radius:999px;margin-bottom:14px;">JJ MOVIES TV</div>' +
+        '<h2 style="margin:0 0 10px;font-size:24px;font-weight:900;color:#fff;">Exit JJ Movies TV?</h2>' +
+        '<p style="margin:0 0 24px;font-size:14.5px;line-height:1.5;color:#cbd5e1;">Do you want to stay or exit the app?</p>' +
+        '<div style="display:flex;align-items:center;justify-content:center;gap:14px;">' +
+          '<button type="button" id="jjTvExitStayBtn" class="jj-det-btn primary" style="min-width:140px;justify-content:center;">Stay</button>' +
+          '<button type="button" id="jjTvExitConfirmBtn" class="jj-det-btn" style="min-width:140px;justify-content:center;">Exit</button>' +
+        '</div>' +
+      '</div>';
+
+    host.appendChild(overlay);
+
+    var stayBtn = document.getElementById("jjTvExitStayBtn");
+    var exitBtn = document.getElementById("jjTvExitConfirmBtn");
+
+    if (stayBtn) {
+      stayBtn.addEventListener("click", closeTvExitDialog);
+      setTvFocus(stayBtn);
+    }
+    if (exitBtn) {
+      exitBtn.addEventListener("click", function () {
+        if (window.AndroidTV && typeof window.AndroidTV.exitApp === "function") {
+          window.AndroidTV.exitApp();
+        } else if (window.AndroidVlc && typeof window.AndroidVlc.exitApp === "function") {
+          window.AndroidVlc.exitApp();
+        } else {
+          window.close();
+        }
+      });
+    }
   }
 
   // ---------- Offline Signal Bar & Fullscreen Retry Screen ----------
@@ -886,6 +943,7 @@
         if (document.getElementById("jjTvDetails").classList.contains("open")) return;
         if (document.getElementById("jjTvEmbedModal")) return;
         if (document.getElementById("jjTvUpdateOverlay")) return;
+        if (document.getElementById("jjTvExitOverlay")) return;
         tvHeroIndex = (tvHeroIndex + 1) % tvHeroItems.length;
         renderHeroSlide(tvHeroIndex, false);
       }, 7000);
@@ -995,6 +1053,8 @@
 
     var playBtn = document.getElementById("jjHeroPlayBtn");
     var infoBtn = document.getElementById("jjHeroInfoBtn");
+    var blockedByOverlay = Boolean(document.getElementById("jjTvUpdateOverlay") || document.getElementById("jjTvExitOverlay"));
+
     if (playBtn) {
       playBtn.addEventListener("click", function () {
         if (movie.type === "series") {
@@ -1003,7 +1063,7 @@
           resolveAndPlayInVlc(movie.title, movie.stream1, movie.stream2, { id: movie.id, server: "1" });
         }
       });
-      if (!document.getElementById("jjTvUpdateOverlay") && (takeFocus || (hadHeroFocus && curFocusedId === "jjHeroPlayBtn"))) {
+      if (!blockedByOverlay && (takeFocus || (hadHeroFocus && curFocusedId === "jjHeroPlayBtn"))) {
         setTvFocus(playBtn);
       }
     }
@@ -1011,7 +1071,7 @@
       infoBtn.addEventListener("click", function () {
         openTvDetails(movie);
       });
-      if (!document.getElementById("jjTvUpdateOverlay") && hadHeroFocus && curFocusedId === "jjHeroInfoBtn") {
+      if (!blockedByOverlay && hadHeroFocus && curFocusedId === "jjHeroInfoBtn") {
         setTvFocus(infoBtn);
       }
     }
@@ -1420,6 +1480,18 @@
   }
 
   function navigateDpad(dir) {
+    var exitOverlay = document.getElementById("jjTvExitOverlay");
+    if (exitOverlay) {
+      var eBtns = getVisibleItems(exitOverlay, "button");
+      if (!eBtns.length) return;
+      var curE = document.querySelector(".tv-focused");
+      var ei = eBtns.indexOf(curE);
+      if (ei === -1) { setTvFocus(eBtns[0]); return; }
+      if (dir === "ArrowRight" && ei + 1 < eBtns.length) setTvFocus(eBtns[ei + 1]);
+      if (dir === "ArrowLeft" && ei - 1 >= 0) setTvFocus(eBtns[ei - 1]);
+      return;
+    }
+
     var offScreen = document.getElementById("jjTvOfflineScreen");
     if (offScreen && offScreen.style.display === "flex") {
       var retry = document.getElementById("jjTvOfflineRetryBtn");
@@ -1535,6 +1607,10 @@
   }
 
   window.handleTvBack = function () {
+    if (document.getElementById("jjTvExitOverlay")) {
+      closeTvExitDialog();
+      return "handled";
+    }
     var updOverlay = document.getElementById("jjTvUpdateOverlay");
     if (updOverlay) {
       var laterBtn = document.getElementById("jjTvUpdateLaterBtn");
@@ -1557,7 +1633,8 @@
       switchTvNav("home");
       return "handled";
     }
-    return "exit";
+    openTvExitDialog();
+    return "handled";
   };
 
   document.addEventListener("keydown", function (e) {
