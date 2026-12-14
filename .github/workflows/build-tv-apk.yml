@@ -36,10 +36,10 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: 1. Setup Gradle, Manifest & TV Web Assets
+      - name: 1. Setup Gradle, Manifest & Bundle Local Mobile UI Assets
         run: |
           rm -rf app
-          mkdir -p app/src/main/assets
+          mkdir -p app/src/main/assets/www
           mkdir -p app/src/main/java/com/jjmovies/tv
           mkdir -p app/src/main/res/layout
           mkdir -p app/src/main/res/drawable
@@ -52,12 +52,24 @@ jobs:
           mkdir -p app/src/main/res/mipmap-xxxhdpi
           mkdir -p app/src/main/res/mipmap-anydpi-v26
 
-          [ -f tv.css ] && cp tv.css app/src/main/assets/tv.css
-          [ -f tv.js ] && cp tv.js app/src/main/assets/tv.js
-          if [ -f "assets/icon-only.png" ]; then
-            cp "assets/icon-only.png" "app/src/main/assets/jj_logo.png"
-          elif [ -f "assets/icon-foreground.png" ]; then
-            cp "assets/icon-foreground.png" "app/src/main/assets/jj_logo.png"
+          # Copy Mobile App UI files locally into APK assets/www (exclude TV-only & backend files)
+          for f in *; do
+            case "$f" in
+              app|www|android|node_modules|.git|.github|functions|admin.html|tv.js|tv.css|capacitor.config.json|wrangler.toml|README.md|package.json|package-lock.json|settings.gradle|build.gradle|gradle.properties) continue ;;
+              *.apk|*.aab|*.zip|*.keystore|*.jks|*.md) continue ;;
+              *)
+                if [ -e "$f" ]; then
+                  cp -r "$f" app/src/main/assets/www/
+                fi
+                ;;
+            esac
+          done
+
+          rm -rf app/src/main/assets/www/admin.html app/src/main/assets/www/functions app/src/main/assets/www/tv.js app/src/main/assets/www/tv.css
+
+          if [ ! -f app/src/main/assets/www/index.html ]; then
+            echo "ERROR: index.html not found in repo root!"
+            exit 1
           fi
 
           cat << 'EOF' > settings.gradle
@@ -207,7 +219,7 @@ jobs:
           </manifest>
           EOF
 
-      - name: 2. Setup Icons, Red/Orange Drawables & TV Player Layout
+      - name: 2. Setup Icons, Drawables & TV Player Layout
         run: |
           cat << 'EOF' > app/src/main/res/values/ic_launcher_background.xml
           <?xml version="1.0" encoding="utf-8"?>
@@ -857,7 +869,7 @@ jobs:
           </RelativeLayout>
           EOF
 
-      - name: 3. Setup EmbedPlayerActivity & Local-Bundled MainActivity
+      - name: 3. Setup EmbedPlayerActivity & Local Mobile-UI MainActivity
         run: |
           cat << 'EOF' > app/src/main/java/com/jjmovies/tv/EmbedPlayerActivity.java
           package com.jjmovies.tv;
@@ -1177,7 +1189,6 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.os.Environment;
-          import android.util.Base64;
           import android.view.Gravity;
           import android.view.KeyEvent;
           import android.view.View;
@@ -1185,6 +1196,8 @@ jobs:
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -1196,24 +1209,23 @@ jobs:
           import android.widget.Toast;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.content.FileProvider;
-          import java.io.ByteArrayOutputStream;
           import java.io.File;
           import java.io.FileOutputStream;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
-          import java.nio.charset.StandardCharsets;
+          import java.util.Locale;
 
           public class MainActivity extends AppCompatActivity {
 
               private WebView webView;
-              private String cachedLogoDataUri = null;
               private String pendingSeriesTitle = "";
               private String pendingEpisodesJson = "";
               private String pendingCurrentEpId = "";
               private Dialog exitDialog = null;
               private boolean isDownloadingUpdate = false;
-              private static final String API_ORIGIN = "https://jj-movies.pages.dev/";
+              private static final String API_HOST = "jj-movies.pages.dev";
+              private static final String START_URL = "https://" + API_HOST + "/?tv=1";
 
               public class TvBridge {
                   @JavascriptInterface
@@ -1280,14 +1292,6 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public String getAppLogo() {
-                      if (cachedLogoDataUri != null) return cachedLogoDataUri;
-                      String b64 = readAssetBase64("jj_logo.png");
-                      cachedLogoDataUri = b64.isEmpty() ? "" : ("data:image/png;base64," + b64);
-                      return cachedLogoDataUri;
-                  }
-
-                  @JavascriptInterface
                   public void downloadAndInstallApk(String apkUrl) {
                       if (apkUrl == null || apkUrl.trim().isEmpty()) return;
                       runOnUiThread(() -> startApkUpdateDownload(apkUrl.trim()));
@@ -1297,6 +1301,21 @@ jobs:
                   public void exitApp() {
                       runOnUiThread(() -> finish());
                   }
+              }
+
+              private String guessMimeType(String path) {
+                  String p = path.toLowerCase(Locale.US);
+                  if (p.endsWith(".html") || p.endsWith(".htm")) return "text/html";
+                  if (p.endsWith(".js")) return "application/javascript";
+                  if (p.endsWith(".css")) return "text/css";
+                  if (p.endsWith(".json")) return "application/json";
+                  if (p.endsWith(".png")) return "image/png";
+                  if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+                  if (p.endsWith(".webp")) return "image/webp";
+                  if (p.endsWith(".svg")) return "image/svg+xml";
+                  if (p.endsWith(".ico")) return "image/x-icon";
+                  if (p.endsWith(".woff2")) return "font/woff2";
+                  return "application/octet-stream";
               }
 
               private void hideSystemUi() {
@@ -1352,27 +1371,12 @@ jobs:
                   box.setBackground(cardBg);
                   box.setPadding(dp(28), dp(22), dp(28), dp(22));
 
-                  TextView badge = new TextView(this);
-                  badge.setText("JJ MOVIES TV");
-                  badge.setTextColor(Color.WHITE);
-                  badge.setTextSize(10f);
-                  badge.setTypeface(null, Typeface.BOLD);
-                  badge.setPadding(dp(10), dp(3), dp(10), dp(3));
-                  GradientDrawable badgeBg = new GradientDrawable();
-                  badgeBg.setColor(Color.parseColor("#E50914"));
-                  badgeBg.setCornerRadius(dp(12));
-                  badge.setBackground(badgeBg);
-                  box.addView(badge);
-
                   TextView title = new TextView(this);
                   title.setText("Exit JJ Movies TV?");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(18f);
                   title.setTypeface(null, Typeface.BOLD);
-                  LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  tLp.topMargin = dp(12);
-                  box.addView(title, tLp);
+                  box.addView(title);
 
                   TextView msg = new TextView(this);
                   msg.setText("Are you sure you want to close the app?");
@@ -1381,7 +1385,7 @@ jobs:
                   msg.setGravity(Gravity.CENTER);
                   LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  msgLp.topMargin = dp(6);
+                  msgLp.topMargin = dp(8);
                   msgLp.bottomMargin = dp(20);
                   box.addView(msg, msgLp);
 
@@ -1481,9 +1485,7 @@ jobs:
                               break;
                           }
 
-                          if (conn == null || conn.getResponseCode() >= 400) {
-                              throw new Exception("Download failed");
-                          }
+                          if (conn == null || conn.getResponseCode() >= 400) throw new Exception("Download failed");
 
                           long total = conn.getContentLength();
                           File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
@@ -1521,9 +1523,7 @@ jobs:
                               isDownloadingUpdate = false;
                               if (progDialog.isShowing()) progDialog.dismiss();
                               Toast.makeText(MainActivity.this, "Opening update link...", Toast.LENGTH_SHORT).show();
-                              try {
-                                  startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)));
-                              } catch (Exception ignored) {}
+                              try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl))); } catch (Exception ignored) {}
                           });
                       } finally {
                           if (conn != null) conn.disconnect();
@@ -1541,32 +1541,6 @@ jobs:
                   } catch (Exception e) {
                       Toast.makeText(this, "Enable Install Unknown Apps for JJ Movies TV", Toast.LENGTH_LONG).show();
                   }
-              }
-
-              private String readAssetText(String fileName) {
-                  try (InputStream is = getAssets().open(fileName);
-                       ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-                      byte[] buf = new byte[4096];
-                      int n;
-                      while ((n = is.read(buf)) != -1) {
-                          baos.write(buf, 0, n);
-                      }
-                      return new String(baos.toByteArray(), StandardCharsets.UTF_8);
-                  } catch (Exception ignored) {}
-                  return "";
-              }
-
-              private String readAssetBase64(String fileName) {
-                  try (InputStream is = getAssets().open(fileName);
-                       ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-                      byte[] buf = new byte[4096];
-                      int n;
-                      while ((n = is.read(buf)) != -1) {
-                          baos.write(buf, 0, n);
-                      }
-                      return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
-                  } catch (Exception ignored) {}
-                  return "";
               }
 
               @Override
@@ -1601,31 +1575,51 @@ jobs:
                   webView.addJavascriptInterface(bridge, "AndroidTV");
 
                   webView.setWebChromeClient(new WebChromeClient());
-                  webView.setWebViewClient(new WebViewClient());
-
-                  String localCss = readAssetText("tv.css");
-                  String localJs = readAssetText("tv.js");
-                  String localHtml = "<!DOCTYPE html><html><head>"
-                      + "<meta charset=\"UTF-8\">"
-                      + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">"
-                      + "<style>html,body{margin:0;padding:0;background:#000;color:#fff;overflow:hidden;}" + localCss + "</style>"
-                      + "</head><body class=\"jj-tv-active\">"
-                      + "<script>window.__JJ_LOCAL_TV__=true;</script>"
-                      + "<script>" + localJs + "</script>"
-                      + "</body></html>";
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          if (request != null && request.getUrl() != null) {
+                              Uri u = request.getUrl();
+                              if (API_HOST.equalsIgnoreCase(u.getHost())) {
+                                  String path = u.getPath();
+                                  if (path == null || path.isEmpty() || "/".equals(path)) {
+                                      path = "/index.html";
+                                  }
+                                  // Serve all UI files 100% locally from APK assets/www; only /api/* goes online
+                                  if (!path.startsWith("/api/")) {
+                                      String assetPath = "www" + path;
+                                      try {
+                                          InputStream is = getAssets().open(assetPath);
+                                          return new WebResourceResponse(guessMimeType(assetPath), "UTF-8", is);
+                                      } catch (Exception ignored) {}
+                                  }
+                              }
+                          }
+                          return super.shouldInterceptRequest(view, request);
+                      }
+                  });
 
                   webView.requestFocus();
-                  webView.loadDataWithBaseURL(API_ORIGIN, localHtml, "text/html", "UTF-8", null);
+                  webView.loadUrl(START_URL);
               }
 
               @Override
               public boolean onKeyDown(int keyCode, KeyEvent event) {
                   if (keyCode == KeyEvent.KEYCODE_BACK) {
-                      webView.evaluateJavascript("window.handleTvBack ? window.handleTvBack() : 'exit'", val -> {
-                          if (val == null || val.contains("exit")) {
-                              showExitConfirmDialog();
+                      webView.evaluateJavascript(
+                          "(function(){"
+                              + "var m=document.getElementById('movieModal');"
+                              + "if(m && !m.hidden){ if(typeof closeMovieModal==='function') closeMovieModal(); else m.hidden=true; return 'handled'; }"
+                              + "var p=document.getElementById('inAppVideoModal');"
+                              + "if(p && p.style.display==='flex'){ if(typeof closeInAppPlayer==='function') closeInAppPlayer(); return 'handled'; }"
+                              + "return 'exit';"
+                              + "})()",
+                          val -> {
+                              if (val == null || val.contains("exit")) {
+                                  showExitConfirmDialog();
+                              }
                           }
-                      });
+                      );
                       return true;
                   }
                   return super.onKeyDown(keyCode, event);
