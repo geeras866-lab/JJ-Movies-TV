@@ -42,6 +42,12 @@ jobs:
         env:
           APP_VER: ${{ github.event.inputs.app_version || '2.0.0' }}
         run: |
+          # Backup VlcPlayerActivity.java if it is inside android/ or any subfolder
+          VLC_FOUND=$(find . -maxdepth 8 -name "VlcPlayerActivity.java" | head -n 1 || true)
+          if [ -n "$VLC_FOUND" ] && [ "$VLC_FOUND" != "./VlcPlayerActivity.java" ]; then
+            cp "$VLC_FOUND" ./VlcPlayerActivity.java
+          fi
+
           rm -rf www android
           mkdir -p www
           cp index.html app.js style.css www/
@@ -1495,7 +1501,12 @@ jobs:
           </RelativeLayout>
           EOF
 
-          cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          VLC_SRC=$(find . -maxdepth 8 -name "VlcPlayerActivity.java" -not -path "./android/*" | head -n 1)
+          if [ -z "$VLC_SRC" ]; then
+            echo "ERROR: VlcPlayerActivity.java not found in repository!"
+            exit 1
+          fi
+          cp "$VLC_SRC" android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
 
       - name: 🔨 Build Obfuscated TV Release APK (R8)
         working-directory: ./android
