@@ -1,4 +1,4 @@
-/* JJ Movies TV - Pure Red & Black Android TV Cinema UI (Netflix Widescreen Spotlight) */
+/* JJ Movies TV - Pure Red & Black Android TV Cinema UI (Full-Width Netflix Spotlight) */
 * {
   box-sizing: border-box;
 }
@@ -236,7 +236,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   color: #f3f4f6;
 }
 
-/* ---------- Netflix-Style Full Widescreen Hero Spotlight ---------- */
+/* ---------- Netflix-Style Edge-to-Edge Full-Width Hero Spotlight ---------- */
 #jjTvHero {
   position: relative;
   width: 100%;
@@ -265,9 +265,8 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
 
 .jj-hero-bg {
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 78%;
+  inset: 0;
+  width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 20%;
@@ -279,8 +278,8 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   inset: 0;
   z-index: 2;
   background:
-    linear-gradient(90deg, #000000 0%, #000000 28%, rgba(0, 0, 0, 0.86) 46%, rgba(0, 0, 0, 0.28) 72%, rgba(0, 0, 0, 0.05) 100%),
-    linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.58) 18%, rgba(0, 0, 0, 0) 48%);
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.92) 26%, rgba(0, 0, 0, 0.65) 48%, rgba(0, 0, 0, 0.18) 74%, rgba(0, 0, 0, 0.04) 100%),
+    linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.55) 18%, rgba(0, 0, 0, 0) 48%);
   pointer-events: none;
 }
 
@@ -645,9 +644,10 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
 .jj-det-media {
   position: fixed;
   top: 0;
+  left: 0;
   right: 0;
-  width: 78%;
-  height: 76vh;
+  width: 100%;
+  height: 78vh;
   z-index: 1;
   overflow: hidden;
   background: #000000;
@@ -666,7 +666,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   inset: 0;
   z-index: 2;
   background:
-    linear-gradient(90deg, #000000 0%, #000000 34%, rgba(0, 0, 0, 0.72) 64%, rgba(0, 0, 0, 0.12) 100%),
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.90) 32%, rgba(0, 0, 0, 0.58) 62%, rgba(0, 0, 0, 0.12) 100%),
     linear-gradient(0deg, #000000 22%, rgba(0, 0, 0, 0.15) 65%, rgba(0, 0, 0, 0.35) 100%);
   pointer-events: none;
 }
