@@ -1,4 +1,4 @@
-/* JJ Movies TV - Pure Red & Black Android TV Cinema UI */
+/* JJ Movies TV - Pure Red & Black Android TV Cinema UI (Netflix Widescreen Spotlight) */
 * {
   box-sizing: border-box;
 }
@@ -236,11 +236,11 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   color: #f3f4f6;
 }
 
-/* ---------- Clean Cinema Hero Spotlight Banner ---------- */
+/* ---------- Netflix-Style Full Widescreen Hero Spotlight ---------- */
 #jjTvHero {
   position: relative;
   width: 100%;
-  height: 368px;
+  height: 390px;
   border-radius: 16px;
   overflow: hidden;
   margin-top: 16px;
@@ -263,44 +263,15 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   background: #050507;
 }
 
-.jj-hero-bg-blur {
-  display: none;
-}
-
 .jj-hero-bg {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 74%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 18%;
-  transition: opacity 0.35s ease;
-}
-
-.jj-hero-media.portrait-mode .jj-hero-bg-blur {
-  display: block;
   position: absolute;
   top: 0;
   right: 0;
   width: 78%;
   height: 100%;
   object-fit: cover;
-  filter: blur(26px) brightness(0.42) saturate(1.15);
-  transform: scale(1.18);
-  opacity: 0.95;
-}
-
-.jj-hero-media.portrait-mode .jj-hero-bg {
-  width: auto;
-  max-width: 40%;
-  height: 88%;
-  top: 6%;
-  right: 34px;
-  object-fit: contain;
-  border-radius: 12px;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.14);
-  z-index: 2;
+  object-position: center 20%;
+  transition: opacity 0.35s ease;
 }
 
 .jj-hero-gradient {
@@ -308,22 +279,16 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   inset: 0;
   z-index: 2;
   background:
-    linear-gradient(90deg, #000000 0%, #000000 32%, rgba(0, 0, 0, 0.84) 50%, rgba(0, 0, 0, 0.25) 76%, rgba(0, 0, 0, 0.08) 100%),
-    linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.55) 18%, rgba(0, 0, 0, 0) 48%);
+    linear-gradient(90deg, #000000 0%, #000000 28%, rgba(0, 0, 0, 0.86) 46%, rgba(0, 0, 0, 0.28) 72%, rgba(0, 0, 0, 0.05) 100%),
+    linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.58) 18%, rgba(0, 0, 0, 0) 48%);
   pointer-events: none;
-}
-
-.jj-hero-media.portrait-mode + .jj-hero-gradient {
-  background:
-    linear-gradient(90deg, #000000 0%, #000000 42%, rgba(0, 0, 0, 0.65) 62%, rgba(0, 0, 0, 0.08) 100%),
-    linear-gradient(0deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0) 35%);
 }
 
 .jj-hero-content {
   position: relative;
   z-index: 4;
   height: 100%;
-  max-width: 58%;
+  max-width: 56%;
   padding: 26px 34px 28px;
   display: flex;
   flex-direction: column;
@@ -681,46 +646,19 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   position: fixed;
   top: 0;
   right: 0;
-  width: 72%;
-  height: 75vh;
+  width: 78%;
+  height: 76vh;
   z-index: 1;
   overflow: hidden;
   background: #000000;
-}
-
-.jj-det-backdrop-blur {
-  display: none;
 }
 
 .jj-det-backdrop {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 18%;
+  object-position: center 20%;
   display: block;
-}
-
-.jj-det-media.portrait-mode .jj-det-backdrop-blur {
-  display: block;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: blur(28px) brightness(0.38);
-  transform: scale(1.18);
-}
-
-.jj-det-media.portrait-mode .jj-det-backdrop {
-  position: absolute;
-  right: 48px;
-  top: 32px;
-  width: auto;
-  height: 82%;
-  object-fit: contain;
-  border-radius: 14px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.92);
-  z-index: 2;
 }
 
 .jj-det-vignette {
@@ -728,7 +666,7 @@ body.jj-tv-active > *:not(#jjTvSplash):not(#jjTvApp):not(#jjTvOfflineScreen):not
   inset: 0;
   z-index: 2;
   background:
-    linear-gradient(90deg, #000000 0%, #000000 38%, rgba(0, 0, 0, 0.72) 66%, rgba(0, 0, 0, 0.14) 100%),
+    linear-gradient(90deg, #000000 0%, #000000 34%, rgba(0, 0, 0, 0.72) 64%, rgba(0, 0, 0, 0.12) 100%),
     linear-gradient(0deg, #000000 22%, rgba(0, 0, 0, 0.15) 65%, rgba(0, 0, 0, 0.35) 100%);
   pointer-events: none;
 }
