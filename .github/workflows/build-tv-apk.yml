@@ -148,6 +148,7 @@ jobs:
           s = set_app_attr(s, "android:usesCleartextTraffic", "true")
           s = set_app_attr(s, "android:hardwareAccelerated", "true")
           s = set_app_attr(s, "android:allowBackup", "false")
+          s = set_app_attr(s, "android:banner", "@mipmap/ic_launcher")
           s = re.sub(
               r'android:configChanges="[^"]*"',
               'android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
@@ -683,6 +684,21 @@ jobs:
             c.server=Object.assign({},c.server,{cleartext:false});
             fs.writeFileSync(f,JSON.stringify(c,null,2));
           }'
+
+      - name: Generate Custom TV App Icon
+        run: |
+          npm install @capacitor/assets --save-dev
+          npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
+
+          RES=android/app/src/main/res
+          mkdir -p $RES/values
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
+
+          for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
+            if [ -f "$f" ]; then
+              sed -i 's#@mipmap/ic_launcher_background#@color/ic_launcher_background#g' "$f"
+            fi
+          done
 
       - name: Sync Web Code to Android TV
         run: npx cap sync android
