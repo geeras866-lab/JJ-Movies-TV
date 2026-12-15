@@ -22,6 +22,7 @@
   var tvHeroIndex = 0;
   var tvHeroTimer = null;
   var tvNoteRotateTimer = null;
+  var tvClockTimer = null;
   var tvLastFocusedBeforeDetails = null;
   var tvLastFocusedBeforeEmbed = null;
   var tvLastFocusedBeforeExit = null;
@@ -44,6 +45,25 @@
     return String(val == null ? "" : val).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
+  }
+
+  function formatTvClock() {
+    try {
+      var d = new Date();
+      var hh = String(d.getHours()).padStart(2, "0");
+      var mm = String(d.getMinutes()).padStart(2, "0");
+      return hh + ":" + mm;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function startTvClockUpdater() {
+    if (tvClockTimer) clearInterval(tvClockTimer);
+    tvClockTimer = setInterval(function () {
+      var el = document.getElementById("jjTvClockVal");
+      if (el) el.textContent = formatTvClock();
+    }, 15000);
   }
 
   function applySmartMediaOrientation(mediaWrap, imgEl) {
@@ -832,6 +852,7 @@
       if (sInput) {
         sInput.addEventListener("input", renderTvSearchResults);
       }
+      startTvClockUpdater();
     }
   }
 
@@ -1042,7 +1063,10 @@
 
     var curFocused = document.querySelector(".tv-focused");
     var curFocusedId = curFocused ? curFocused.id : "";
-    var hadHeroFocus = (curFocusedId === "jjHeroPlayBtn" || curFocusedId === "jjHeroInfoBtn");
+    var hadHeroFocus = (curFocusedId === "jjHeroPlayBtn" || curFocusedId === "jjHeroS2Btn" || curFocusedId === "jjHeroInfoBtn");
+
+    var hasServer2 = Boolean(movie.stream1 && movie.stream2);
+    var clockStr = formatTvClock();
 
     heroEl.innerHTML =
       (bgUrl
@@ -1052,9 +1076,12 @@
           '</div>'
         : '') +
       '<div class="jj-hero-gradient"></div>' +
+      '<div class="jj-tv-top-status">' +
+        '<span id="jjTvClockVal">' + esc(clockStr) + '</span>' +
+        '<span>📶</span>' +
+      '</div>' +
       '<div class="jj-hero-content">' +
         '<div class="jj-hero-brand-tag">' +
-          '<span class="jj-tag-red">' + esc(movie.pinLabel || (movie.type === "series" ? "JJ SERIES" : "JJ FILM")) + '</span>' +
           (movie.isDolby ? '<span class="jj-tag-dolby">🔊 DOLBY 5.1 SURROUND</span>' : '') +
           '<span class="jj-tag-meta">HD</span>' +
           (tmdb.vote ? '<span class="jj-tag-meta" style="color:#ff4d5a;">★ ' + esc(tmdb.vote) + '</span>' : '') +
@@ -1065,6 +1092,7 @@
         '<p class="jj-hero-desc">' + esc(descText) + '</p>' +
         '<div class="jj-hero-actions">' +
           '<button type="button" id="jjHeroPlayBtn" class="jj-btn-play-white">▶ Play Now</button>' +
+          (hasServer2 ? '<button type="button" id="jjHeroS2Btn" class="jj-btn-info-dark">⚡ Server 2</button>' : '') +
           '<button type="button" id="jjHeroInfoBtn" class="jj-btn-info-dark">ⓘ Details</button>' +
         '</div>' +
       '</div>' +
@@ -1073,6 +1101,7 @@
     applySmartMediaOrientation(document.getElementById("jjHeroMediaWrap"), document.getElementById("jjHeroBgImg"));
 
     var playBtn = document.getElementById("jjHeroPlayBtn");
+    var s2Btn = document.getElementById("jjHeroS2Btn");
     var infoBtn = document.getElementById("jjHeroInfoBtn");
     var blockedByOverlay = Boolean(document.getElementById("jjTvUpdateOverlay") || document.getElementById("jjTvExitOverlay"));
 
@@ -1086,6 +1115,14 @@
       });
       if (!blockedByOverlay && (takeFocus || (hadHeroFocus && curFocusedId === "jjHeroPlayBtn"))) {
         setTvFocus(playBtn);
+      }
+    }
+    if (s2Btn) {
+      s2Btn.addEventListener("click", function () {
+        resolveAndPlayInVlc(movie.title, movie.stream2, movie.stream1, { id: movie.id, server: "2" });
+      });
+      if (!blockedByOverlay && hadHeroFocus && curFocusedId === "jjHeroS2Btn") {
+        setTvFocus(s2Btn);
       }
     }
     if (infoBtn) {
@@ -1207,7 +1244,7 @@
     if (!isSeriesItem) {
       actionsHtml += '<button type="button" id="jjDetPlayMain" class="jj-det-btn primary">▶ Play</button>';
       if (movie.stream1 && movie.stream2) {
-        actionsHtml += '<button type="button" id="jjDetPlayS2" class="jj-det-btn">🚀 Server 2</button>';
+        actionsHtml += '<button type="button" id="jjDetPlayS2" class="jj-det-btn">⚡ Server 2</button>';
       }
     }
     if (movie.trailer) {
@@ -1225,7 +1262,6 @@
       '<div class="jj-det-vignette"></div>' +
       '<div class="jj-det-body">' +
         '<div class="jj-det-top-brand">' +
-          '<span class="jj-tag-red">' + (isSeriesItem ? "JJ SERIES" : "JJ MOVIES") + '</span>' +
           (movie.isDolby ? '<span class="jj-tag-dolby">🔊 DOLBY 5.1</span>' : '') +
           (movie.category ? '<span class="jj-tag-meta">' + esc(movie.category) + '</span>' : '') +
         '</div>' +
@@ -1426,7 +1462,7 @@
     el.classList.add("tv-focused");
     try {
       el.focus({ preventScroll: true });
-      if (el.id === "jjHeroPlayBtn" || el.id === "jjHeroInfoBtn" || el.id === "jjTvSearchInput") {
+      if (el.id === "jjHeroPlayBtn" || el.id === "jjHeroS2Btn" || el.id === "jjHeroInfoBtn" || el.id === "jjTvSearchInput") {
         scrollMainToTop();
         return;
       }
