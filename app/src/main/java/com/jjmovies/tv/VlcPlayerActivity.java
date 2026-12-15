@@ -1309,7 +1309,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
     }
 
-    // ---------- LibVLC Engine ----------
+    // ---------- LibVLC Engine (True Dolby Atmos / DD+ / DTS / TrueHD Bitstream) ----------
     private void ensureVlcEngine(boolean forceRecreate) {
         if (forceRecreate) {
             if (mediaPlayer != null) {
@@ -1329,7 +1329,6 @@ public class VlcPlayerActivity extends AppCompatActivity {
         ArrayList<String> options = new ArrayList<>();
         options.add("--aout=audiotrack");
         options.add("--avcodec-hw=any");
-        options.add("--audio-time-stretch");
         options.add("--network-caching=1200");
         options.add("--clock-jitter=0");
         options.add("--file-caching=800");
@@ -1337,7 +1336,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
         options.add("--freetype-rel-fontsize=" + currentSubFontSize);
         options.add("--sub-margin=45");
         if (dolbyPassthroughEnabled) {
+            options.add("--spdif");
             options.add("--audio-passthrough");
+        } else {
+            options.add("--audio-time-stretch");
         }
 
         libVLC = new LibVLC(this, options);
@@ -1582,7 +1584,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Side-by-Side Audio (+ Dolby Passthrough + Extra Audio) & Subtitles ----------
+    // ---------- Side-by-Side Audio (+ Dolby/DTS Passthrough + Extra Audio) & Subtitles ----------
     private void showSideBySideTracksDialog() {
         if (mediaPlayer == null) return;
         handler.removeCallbacks(hideControlsRunnable);
@@ -1613,7 +1615,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 })
                 .create();
 
-        // Left Column: Dolby Passthrough + Audio
+        // Left Column: Dolby/DTS Passthrough + Audio
         LinearLayout leftCol = new LinearLayout(this);
         leftCol.setOrientation(LinearLayout.VERTICAL);
         leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1630,7 +1632,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         TextView passRow = new TextView(this);
         passRow.setFocusable(true);
         passRow.setFocusableInTouchMode(true);
-        passRow.setText("🔊 Dolby Passthrough: " + (dolbyPassthroughEnabled ? "ON" : "OFF"));
+        passRow.setText("🔊 Dolby / DTS Passthrough: " + (dolbyPassthroughEnabled ? "ON" : "OFF"));
         passRow.setTextColor(Color.WHITE);
         passRow.setTextSize(13.5f);
         passRow.setTypeface(null, Typeface.BOLD);
@@ -1648,7 +1650,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     .apply();
             long pos = (mediaPlayer != null && mediaPlayer.getTime() > 0L)
                     ? mediaPlayer.getTime() : getSavedWatchPosition();
-            Toast.makeText(this, "Dolby Passthrough: " + (dolbyPassthroughEnabled ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Dolby / DTS Passthrough: " + (dolbyPassthroughEnabled ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
             dialog.dismiss();
             playMediaFast(pos, lastAudioTrackId, lastSpuTrackId, true);
         });
