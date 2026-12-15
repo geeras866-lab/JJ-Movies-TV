@@ -1,4 +1,4 @@
-name: Build JJ Movies TV APK (LibVLC + FileMoon)
+name: Build JJ Movies TV APK (LibVLC + FileMoon + Security)
 
 on:
   push:
@@ -71,10 +71,13 @@ jobs:
                 var base = "https://jj-movies.pages.dev";
                 window.fetch = function (input, init) {
                   try {
-                    if (typeof input === "string" && input.indexOf("./api/") === 0) {
-                      input = base + input.slice(1);
-                    } else if (typeof input === "string" && input.indexOf("/api/") === 0) {
-                      input = base + input;
+                    if (typeof input === "string" && (input.indexOf("./api/") === 0 || input.indexOf("/api/") === 0)) {
+                      input = input.indexOf("./api/") === 0 ? (base + input.slice(1)) : (base + input);
+                      init = Object.assign({}, init || {});
+                      init.headers = Object.assign({
+                        "Origin": "https://localhost",
+                        "Referer": "https://jj-movies.pages.dev/"
+                      }, init.headers || {});
                     }
                   } catch (e) {}
                   return origFetch(input, init);
@@ -179,24 +182,99 @@ jobs:
           package com.jjmovies.tv;
 
           import android.content.Intent;
+          import android.content.pm.ApplicationInfo;
           import android.content.pm.PackageInfo;
           import android.graphics.Color;
           import android.graphics.drawable.ColorDrawable;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Debug;
+          import android.os.Process;
           import android.view.View;
           import android.view.WindowManager;
           import android.webkit.CookieManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
+          import android.webkit.WebStorage;
           import android.webkit.WebView;
+          import android.widget.Toast;
           import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
 
               private static String pendingSeriesTitle = "";
               private static String pendingSeriesEpisodesJson = "[]";
               private static String pendingCurrentEpisodeId = "";
+
+              private boolean isEmulatorOrPc() {
+                  String fp = (Build.FINGERPRINT != null ? Build.FINGERPRINT : "").toLowerCase(Locale.US);
+                  String model = (Build.MODEL != null ? Build.MODEL : "").toLowerCase(Locale.US);
+                  String manuf = (Build.MANUFACTURER != null ? Build.MANUFACTURER : "").toLowerCase(Locale.US);
+                  String brand = (Build.BRAND != null ? Build.BRAND : "").toLowerCase(Locale.US);
+                  String device = (Build.DEVICE != null ? Build.DEVICE : "").toLowerCase(Locale.US);
+                  String product = (Build.PRODUCT != null ? Build.PRODUCT : "").toLowerCase(Locale.US);
+                  String hw = (Build.HARDWARE != null ? Build.HARDWARE : "").toLowerCase(Locale.US);
+
+                  if (fp.startsWith("generic") || fp.startsWith("unknown") || fp.contains("vbox") || fp.contains("test-keys")) {
+                      if (fp.contains("generic") || fp.contains("vbox") || fp.contains("emulator")) return true;
+                  }
+                  if (model.contains("google_sdk") || model.contains("emulator") || model.contains("android sdk built for")
+                      || model.contains("bluestacks") || model.contains("nox") || model.contains("ldplayer")
+                      || model.contains("memu") || model.contains("droid4x") || model.contains("genymotion")) {
+                      return true;
+                  }
+                  if (manuf.contains("genymotion") || manuf.contains("bluestacks") || manuf.contains("bignox")
+                      || manuf.contains("microvirt") || manuf.contains("ldmnq")) {
+                      return true;
+                  }
+                  if (hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox86") || hw.contains("nox") || hw.contains("ttvm")) {
+                      return true;
+                  }
+                  if (product.contains("sdk_gphone") || product.contains("google_sdk") || product.contains("sdk_x86")
+                      || product.contains("vbox86p") || product.contains("emulator") || product.contains("simulator")) {
+                      return true;
+                  }
+                  if (brand.startsWith("generic") && device.startsWith("generic")) {
+                      return true;
+                  }
+                  String[] qemuFiles = {
+                      "/dev/socket/qemud", "/dev/qemu_pipe", "/system/lib/libc_malloc_debug_qemu.so",
+                      "/sys/qemu_trace", "/system/bin/qemu-props", "/dev/bst_gps", "/dev/bst_ime"
+                  };
+                  for (String path : qemuFiles) {
+                      if (new File(path).exists()) return true;
+                  }
+                  return false;
+              }
+
+              private boolean isDebuggerOrInspectAttached() {
+                  if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) return true;
+                  try {
+                      if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) return true;
+                  } catch (Exception ignored) {}
+                  return false;
+              }
+
+              private void triggerCorruptAndKill() {
+                  try {
+                      CookieManager.getInstance().removeAllCookies(null);
+                      WebStorage.getInstance().deleteAllData();
+                  } catch (Exception ignored) {}
+                  try {
+                      if (getBridge() != null && getBridge().getWebView() != null) {
+                          WebView wv = getBridge().getWebView();
+                          wv.clearCache(true);
+                          wv.loadUrl("about:blank");
+                          wv.destroy();
+                      }
+                  } catch (Exception ignored) {}
+                  Toast.makeText(this, "App package corrupted. Unsupported environment.", Toast.LENGTH_LONG).show();
+                  finishAffinity();
+                  Process.killProcess(Process.myPid());
+                  System.exit(1);
+              }
 
               private void hideSystemUi() {
                   getWindow().getDecorView().setSystemUiVisibility(
@@ -213,6 +291,11 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   WebView.setWebContentsDebuggingEnabled(false);
+
+                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached()) {
+                      triggerCorruptAndKill();
+                      return;
+                  }
 
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#000000")));
@@ -336,6 +419,10 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
+                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached()) {
+                      triggerCorruptAndKill();
+                      return;
+                  }
                   hideSystemUi();
                   try {
                       if (getBridge() != null && getBridge().getWebView() != null) {
@@ -682,6 +769,7 @@ jobs:
             c.backgroundColor="#000000";
             c.android=Object.assign({},c.android,{backgroundColor:"#000000",webContentsDebuggingEnabled:false});
             c.server=Object.assign({},c.server,{cleartext:false});
+            c.plugins=Object.assign({},c.plugins,{CapacitorHttp:{enabled:true}});
             fs.writeFileSync(f,JSON.stringify(c,null,2));
           }'
 
