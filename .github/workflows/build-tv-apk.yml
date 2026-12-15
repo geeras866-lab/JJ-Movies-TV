@@ -12,7 +12,7 @@ on:
       version_code:
         description: 'Android Version Code (Integer: 1, 2, 3...)'
         required: true
-        default: '2'
+        default: '3'
 
 jobs:
   build-tv-apk:
@@ -100,13 +100,13 @@ jobs:
       - name: Configure Android TV Manifest, Gradle & Activities
         env:
           VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
-          VER_CODE: ${{ github.event.inputs.version_code || '2' }}
+          VER_CODE: ${{ github.event.inputs.version_code || '3' }}
         run: |
           python3 - << 'PYEOF'
           import os, re
           p = "android/app/build.gradle"
           s = open(p, encoding="utf-8").read()
-          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "2")}', s, count=1)
+          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "3")}', s, count=1)
           s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
           if "abiFilters" not in s:
               s = re.sub(
@@ -117,7 +117,7 @@ jobs:
               )
           s = re.sub(
               r'minifyEnabled\s+false',
-              'minifyEnabled true\n            signingConfig signingConfigs.debug',
+              'minifyEnabled false\n            signingConfig signingConfigs.debug',
               s
           )
           deps_add = (
@@ -346,18 +346,22 @@ jobs:
                       @JavascriptInterface
                       public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
                           runOnUiThread(() -> {
-                              String safeHd = hdUrl != null ? hdUrl.trim() : "";
-                              String safeSaver = saverUrl != null ? saverUrl.trim() : "";
-                              String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
-                              Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_TITLE, pendingSeriesTitle);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_EPISODES_JSON, pendingSeriesEpisodesJson);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_CURRENT_EPISODE_ID, pendingCurrentEpisodeId);
-                              startActivity(intent);
+                              try {
+                                  String safeHd = hdUrl != null ? hdUrl.trim() : "";
+                                  String safeSaver = saverUrl != null ? saverUrl.trim() : "";
+                                  String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
+                                  Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_TITLE, pendingSeriesTitle);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_EPISODES_JSON, pendingSeriesEpisodesJson);
+                                  intent.putExtra(VlcPlayerActivity.EXTRA_CURRENT_EPISODE_ID, pendingCurrentEpisodeId);
+                                  startActivity(intent);
+                              } catch (Throwable t) {
+                                  Toast.makeText(MainActivity.this, "Player launch error: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                              }
                           });
                       }
 
@@ -365,10 +369,14 @@ jobs:
                       public void playEmbedInVlc(String embedUrl, String title) {
                           if (embedUrl == null || embedUrl.trim().isEmpty()) return;
                           runOnUiThread(() -> {
-                              Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
-                              intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
-                              intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
-                              startActivity(intent);
+                              try {
+                                  Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
+                                  intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
+                                  intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
+                                  startActivity(intent);
+                              } catch (Throwable t) {
+                                  Toast.makeText(MainActivity.this, "Embed launch error: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                              }
                           });
                       }
 
@@ -814,22 +822,8 @@ jobs:
           }
           EOF
 
-      - name: Inject Pure LibVLC TV Player & R8 Rules
+      - name: Inject Pure LibVLC TV Player
         run: |
-          cat << 'EOF' >> android/app/proguard-rules.pro
-
-          # Keep Capacitor, JavascriptInterface, EmbedSniffer & LibVLC TV
-          -keep class com.getcapacitor.** { *; }
-          -keep class org.videolan.libvlc.** { *; }
-          -keepclassmembers class * {
-              @android.webkit.JavascriptInterface <methods>;
-          }
-          -keep class com.jjmovies.tv.MainActivity$* { *; }
-          -keep class com.jjmovies.tv.EmbedSnifferActivity { *; }
-          -keep class com.jjmovies.tv.VlcPlayerActivity { *; }
-          -dontwarn org.videolan.**
-          EOF
-
           python3 - << 'PYEOF'
           import xml.etree.ElementTree as ET
           p = "android/app/src/main/AndroidManifest.xml"
@@ -1159,7 +1153,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build Obfuscated Release TV APK (R8)
+      - name: Build Release TV APK
         working-directory: ./android
         run: |
           chmod +x gradlew
