@@ -65,7 +65,7 @@ jobs:
           <body class="jj-tv-active">
             <script>
               window.__JJ_LOCAL_TV__ = true;
-              window.JJ_BUILD_VERSION = ${{ github.event.inputs.app_version || '1.0.0' }};
+              window.JJ_BUILD_VERSION = "1.0.0";
               (function () {
                 var origFetch = window.fetch.bind(window);
                 var base = "https://jj-movies.pages.dev";
@@ -85,6 +85,8 @@ jobs:
           </body>
           </html>
           EOF
+
+          node -e 'const fs=require("fs"); const p="www/index.html"; const v=process.env.APP_VER||"1.0.0"; fs.writeFileSync(p, fs.readFileSync(p,"utf8").replace("window.JJ_BUILD_VERSION = \"1.0.0\";", "window.JJ_BUILD_VERSION = " + JSON.stringify(v) + ";"));'
 
           npm init -y
           npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
@@ -1042,7 +1044,16 @@ jobs:
           </RelativeLayout>
           EOF
 
-          cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          if [ -f "VlcPlayerActivity.java" ]; then
+            cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          elif [ -f "App/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java" ]; then
+            cp App/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          elif [ -f "app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java" ]; then
+            cp app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          else
+            echo "VlcPlayerActivity.java not found in root or App/app folder!"
+            exit 1
+          fi
 
       - name: Build Obfuscated Release TV APK (R8)
         working-directory: ./android
