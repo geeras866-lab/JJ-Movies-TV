@@ -1434,7 +1434,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
             String targetUrl = (activePlayUrl != null && !activePlayUrl.isEmpty()) ? activePlayUrl : masterVideoUrl;
             Media media = new Media(libVLC, Uri.parse(targetUrl));
-            media.setHWDecoderEnabled(true, true);
+            media.setHWDecoderEnabled(true, false);
             media.addOption(":network-caching=1200");
             media.addOption(":file-caching=800");
             media.addOption(":http-reconnect");
