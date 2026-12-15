@@ -2,7 +2,7 @@
   "use strict";
 
   var TMDB_API_KEY = "5a43b1e87a10078ffb8f8e43df5e546e";
-  var TMDB_CACHE_KEY = "jj_tmdb_tv_cache_v1";
+  var TMDB_CACHE_KEY = "jj_tmdb_tv_cache_v2";
   var MOVIES_CACHE_KEY = "jj_tv_movies_cache_v2";
 
   function isTvEnvironment() {
@@ -31,6 +31,7 @@
   var tvLastEnterMs = 0;
 
   try {
+    localStorage.removeItem("jj_tmdb_tv_cache_v1");
     var savedTmdb = localStorage.getItem(TMDB_CACHE_KEY);
     if (savedTmdb) tvTmdbMemoryCache = JSON.parse(savedTmdb) || {};
   } catch (e) {}
@@ -64,20 +65,6 @@
       var el = document.getElementById("jjTvClockVal");
       if (el) el.textContent = formatTvClock();
     }, 15000);
-  }
-
-  function applySmartMediaOrientation(mediaWrap, imgEl) {
-    if (!mediaWrap || !imgEl) return;
-    function check() {
-      if (!imgEl.naturalWidth || !imgEl.naturalHeight) return;
-      var isPortrait = imgEl.naturalHeight >= imgEl.naturalWidth;
-      mediaWrap.classList.toggle("portrait-mode", isPortrait);
-    }
-    imgEl.onload = check;
-    imgEl.onerror = function () {
-      mediaWrap.style.display = "none";
-    };
-    if (imgEl.complete && imgEl.naturalWidth > 0) check();
   }
 
   function showTvToast(msg) {
@@ -507,12 +494,15 @@
       : "";
 
     try {
+      var hit = null;
       var url = "https://api.themoviedb.org/3/search/" + kind +
         "?api_key=" + encodeURIComponent(TMDB_API_KEY) +
         "&include_adult=false&language=en-US&query=" + encodeURIComponent(cleanTitle) + yearParam;
       var res = await fetch(url);
       var data = await res.json();
-      var hit = data && Array.isArray(data.results) ? data.results[0] : null;
+      if (data && Array.isArray(data.results) && data.results.length) {
+        hit = data.results.find(function (r) { return Boolean(r.backdrop_path); }) || data.results[0];
+      }
 
       if (!hit && yearParam) {
         var retryUrl = "https://api.themoviedb.org/3/search/" + kind +
@@ -520,12 +510,43 @@
           "&include_adult=false&language=en-US&query=" + encodeURIComponent(cleanTitle);
         var retryRes = await fetch(retryUrl);
         var retryData = await retryRes.json();
-        hit = retryData && Array.isArray(retryData.results) ? retryData.results[0] : null;
+        if (retryData && Array.isArray(retryData.results) && retryData.results.length) {
+          hit = retryData.results.find(function (r) { return Boolean(r.backdrop_path); }) || retryData.results[0];
+        }
+      }
+
+      if (!hit) {
+        var multiUrl = "https://api.themoviedb.org/3/search/multi" +
+          "?api_key=" + encodeURIComponent(TMDB_API_KEY) +
+          "&include_adult=false&language=en-US&query=" + encodeURIComponent(cleanTitle);
+        var multiRes = await fetch(multiUrl);
+        var multiData = await multiRes.json();
+        if (multiData && Array.isArray(multiData.results) && multiData.results.length) {
+          hit = multiData.results.find(function (r) { return Boolean(r.backdrop_path); }) || multiData.results[0];
+          if (hit && hit.media_type === "tv") kind = "tv";
+          else if (hit && hit.media_type === "movie") kind = "movie";
+        }
+      }
+
+      var backdropUrl = hit && hit.backdrop_path
+        ? ("https://image.tmdb.org/t/p/w1280" + hit.backdrop_path)
+        : "";
+
+      if (!backdropUrl && hit && hit.id) {
+        try {
+          var imgRes = await fetch(
+            "https://api.themoviedb.org/3/" + kind + "/" + hit.id + "/images?api_key=" + encodeURIComponent(TMDB_API_KEY)
+          );
+          var imgData = await imgRes.json();
+          if (imgData && Array.isArray(imgData.backdrops) && imgData.backdrops.length) {
+            backdropUrl = "https://image.tmdb.org/t/p/w1280" + imgData.backdrops[0].file_path;
+          }
+        } catch (e2) {}
       }
 
       var entry = {
         _fetched: true,
-        backdrop: hit && hit.backdrop_path ? ("https://image.tmdb.org/t/p/w1280" + hit.backdrop_path) : fallbackObj.backdrop,
+        backdrop: backdropUrl || fallbackObj.backdrop,
         poster: hit && hit.poster_path ? ("https://image.tmdb.org/t/p/w500" + hit.poster_path) : fallbackObj.poster,
         overview: hit && hit.overview ? hit.overview : fallbackObj.overview,
         vote: hit && hit.vote_average && hit.vote_average > 0 ? Number(hit.vote_average).toFixed(1) : ""
@@ -1070,8 +1091,7 @@
 
     heroEl.innerHTML =
       (bgUrl
-        ? '<div class="jj-hero-media" id="jjHeroMediaWrap">' +
-            '<img class="jj-hero-bg-blur" src="' + esc(bgUrl) + '" alt="" aria-hidden="true">' +
+        ? '<div class="jj-hero-media">' +
             '<img class="jj-hero-bg" id="jjHeroBgImg" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' +
           '</div>'
         : '') +
@@ -1097,8 +1117,6 @@
         '</div>' +
       '</div>' +
       '<div class="jj-hero-dots">' + dotsHtml + '</div>';
-
-    applySmartMediaOrientation(document.getElementById("jjHeroMediaWrap"), document.getElementById("jjHeroBgImg"));
 
     var playBtn = document.getElementById("jjHeroPlayBtn");
     var s2Btn = document.getElementById("jjHeroS2Btn");
@@ -1254,8 +1272,7 @@
 
     det.innerHTML =
       (bgUrl
-        ? '<div class="jj-det-media" id="jjDetMediaWrap">' +
-            '<img class="jj-det-backdrop-blur" src="' + esc(bgUrl) + '" alt="" aria-hidden="true">' +
+        ? '<div class="jj-det-media">' +
             '<img class="jj-det-backdrop" id="jjDetBgImg" src="' + esc(bgUrl) + '" alt="' + esc(movie.title) + '">' +
           '</div>'
         : '') +
@@ -1280,8 +1297,6 @@
         (isSeriesItem ? '<div id="jjDetSeriesArea"><p style="color:#a1a1aa;">Loading episodes...</p></div>' : '') +
         '<div id="jjDetMoreLike"></div>' +
       '</div>';
-
-    applySmartMediaOrientation(document.getElementById("jjDetMediaWrap"), document.getElementById("jjDetBgImg"));
 
     var playMain = document.getElementById("jjDetPlayMain");
     if (playMain) {
@@ -1334,14 +1349,8 @@
         var titleEl = det.querySelector(".jj-det-title");
         if (titleEl && titleEl.textContent === movie.title) {
           var freshUrl = fresh.backdrop || fresh.poster || "";
-          var mediaWrap = document.getElementById("jjDetMediaWrap");
           var bgEl = document.getElementById("jjDetBgImg");
-          var blurEl = det.querySelector(".jj-det-backdrop-blur");
-          if (freshUrl && bgEl) {
-            bgEl.src = freshUrl;
-            if (blurEl) blurEl.src = freshUrl;
-            applySmartMediaOrientation(mediaWrap, bgEl);
-          }
+          if (freshUrl && bgEl) bgEl.src = freshUrl;
           var descEl = det.querySelector(".jj-det-desc");
           if (descEl && fresh.overview) descEl.textContent = fresh.overview;
         }
