@@ -1,4 +1,4 @@
-name: Build JJ Movies TV APK
+name: Build JJ Movies TV APK (LibVLC + FileMoon)
 
 on:
   push:
@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'TV APK Version Number (e.g. 2.0.0, 2.0.1)'
+        description: 'TV APK Version Number (e.g. 1.0.0, 1.0.1, 1.0.2)'
         required: true
-        default: '2.0.0'
+        default: '1.0.0'
       version_code:
-        description: 'Android TV Version Code (Integer: 1, 2, 3...)'
+        description: 'Android Version Code (Integer: 1, 2, 3...)'
         required: true
         default: '2'
 
@@ -18,85 +18,83 @@ jobs:
   build-tv-apk:
     runs-on: ubuntu-latest
     env:
-      API_ORIGIN: https://jj-movies.pages.dev
+      SITE_URL: https://jj-movies.pages.dev/
 
     steps:
-      - name: 📥 Checkout Repository Code
+      - name: Checkout Repository Code
         uses: actions/checkout@v4
 
-      - name: ☕ Set up JDK 21
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: 🟢 Set up Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: ⚡ Enable Gradle Cache
+      - name: Enable Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: 📦 Prepare 100% Local Bundled Pure TV Cinema UI
+      - name: Prepare TV Web Shell (Local UI + Online API)
         env:
-          APP_VER: ${{ github.event.inputs.app_version || '2.0.0' }}
+          APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
         run: |
-          # Backup VlcPlayerActivity.java, tv.js, tv.css even if inside subfolders
-          VLC_FOUND=$(find . -maxdepth 8 -name "VlcPlayerActivity.java" | head -n 1 || true)
-          if [ -n "$VLC_FOUND" ] && [ "$VLC_FOUND" != "./VlcPlayerActivity.java" ]; then
-            cp "$VLC_FOUND" ./VlcPlayerActivity.java
-          fi
+          rm -rf www android
+          mkdir -p www
 
-          TV_JS_FOUND=$(find . -maxdepth 6 -name "tv.js" -not -path "./node_modules/*" -not -path "./www/*" | head -n 1 || true)
-          if [ -n "$TV_JS_FOUND" ] && [ "$TV_JS_FOUND" != "./tv.js" ]; then
-            cp "$TV_JS_FOUND" ./tv.js
-          fi
-
-          TV_CSS_FOUND=$(find . -maxdepth 6 -name "tv.css" -not -path "./node_modules/*" -not -path "./www/*" | head -n 1 || true)
-          if [ -n "$TV_CSS_FOUND" ] && [ "$TV_CSS_FOUND" != "./tv.css" ]; then
-            cp "$TV_CSS_FOUND" ./tv.css
-          fi
-
-          if [ ! -f tv.js ] || [ ! -f tv.css ]; then
-            echo "ERROR: tv.js and tv.css must be present in the TV repository!"
+          if [ ! -f tv.css ] || [ ! -f tv.js ]; then
+            echo "Missing tv.css or tv.js in repository root"
             exit 1
           fi
 
-          rm -rf www android
-          mkdir -p www
-          cp tv.js tv.css www/
+          cp tv.css www/tv.css
+          cp tv.js www/tv.js
 
-          # Generate dedicated 100% local Pure TV Cinema entry HTML (zero mobile UI clutter)
           cat << 'EOF' > www/index.html
-          <!DOCTYPE html>
+          <!doctype html>
           <html lang="en">
           <head>
-            <meta charset="UTF-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
             <title>JJ Movies TV</title>
-            <link rel="stylesheet" href="tv.css" />
+            <link rel="stylesheet" href="./tv.css" />
           </head>
           <body class="jj-tv-active">
             <script>
               window.__JJ_LOCAL_TV__ = true;
+              window.JJ_BUILD_VERSION = ${{ github.event.inputs.app_version || '1.0.0' }};
+              (function () {
+                var origFetch = window.fetch.bind(window);
+                var base = "https://jj-movies.pages.dev";
+                window.fetch = function (input, init) {
+                  try {
+                    if (typeof input === "string" && input.indexOf("./api/") === 0) {
+                      input = base + input.slice(1);
+                    } else if (typeof input === "string" && input.indexOf("/api/") === 0) {
+                      input = base + input;
+                    }
+                  } catch (e) {}
+                  return origFetch(input, init);
+                };
+              })();
             </script>
-            <script src="tv.js"></script>
+            <script src="./tv.js"></script>
           </body>
           </html>
           EOF
 
-          node -e 'const fs = require("fs"); const p = "www/tv.js"; const ver = process.env.APP_VER || "2.0.0"; const cur = fs.readFileSync(p, "utf8"); fs.writeFileSync(p, "window.JJ_BUILD_VERSION = " + JSON.stringify(ver) + ";\n" + cur);'
-
           npm init -y
-          npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 @capacitor/app@^7.0.0 @capacitor/screen-orientation@^7.0.0
+          npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
 
           npx cap init "JJ Movies TV" "com.jjmovies.tv" --web-dir www
           npx cap add android
 
-      - name: 🔧 Configure TV MainActivity, API Proxy, Embed Sniffer & Manifest
+      - name: Configure Android TV Manifest, Gradle & Activities
         env:
-          VER_NAME: ${{ github.event.inputs.app_version || '2.0.0' }}
+          VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
           VER_CODE: ${{ github.event.inputs.version_code || '2' }}
         run: |
           python3 - << 'PYEOF'
@@ -104,7 +102,28 @@ jobs:
           p = "android/app/build.gradle"
           s = open(p, encoding="utf-8").read()
           s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "2")}', s, count=1)
-          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "2.0.0")}"', s, count=1)
+          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
+          if "abiFilters" not in s:
+              s = re.sub(
+                  r'(defaultConfig\s*\{)',
+                  r'\1\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }',
+                  s,
+                  count=1
+              )
+          s = re.sub(
+              r'minifyEnabled\s+false',
+              'minifyEnabled true\n            signingConfig signingConfigs.debug',
+              s
+          )
+          deps_add = (
+              '    implementation "org.videolan.android:libvlc-all:3.6.3"\n'
+              '    implementation "androidx.appcompat:appcompat:1.6.1"\n'
+          )
+          if "libvlc-all" not in s:
+              if re.search(r'dependencies\s*\{', s):
+                  s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps_add, s, count=1)
+              else:
+                  s += '\ndependencies {\n' + deps_add + '}\n'
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
@@ -127,103 +146,54 @@ jobs:
           s = set_app_attr(s, "android:usesCleartextTraffic", "true")
           s = set_app_attr(s, "android:hardwareAccelerated", "true")
           s = set_app_attr(s, "android:allowBackup", "false")
-          s = set_app_attr(s, "android:banner", "@drawable/tv_banner")
-
-          tv_headers = """    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-              <uses-feature android:name="android.software.leanback" android:required="false" />
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-          """
-          if "android.software.leanback" not in s:
-              s = s.replace("<application", tv_headers + "\n    <application", 1)
-
-          if "LEANBACK_LAUNCHER" not in s:
-              s = s.replace(
-                  '<category android:name="android.intent.category.LAUNCHER" />',
-                  '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />',
-                  1
-              )
-
-          s = re.sub(
-              r'(<activity[^>]*android:name="[^"]*MainActivity"[^>]*)(>)',
-              lambda m: m.group(1) + (' android:screenOrientation="landscape"' if 'screenOrientation' not in m.group(1) else '') + m.group(2),
-              s,
-              count=1
-          )
-
           s = re.sub(
               r'android:configChanges="[^"]*"',
-              'android:configChanges="orientation|keyboardHidden|keyboard|navigation|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
+              'android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"',
               s
           )
+          if "android.software.leanback" not in s:
+              s = s.replace(
+                  "</manifest>",
+                  '    <uses-feature android:name="android.software.leanback" android:required="false" />\n'
+                  '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+                  '</manifest>'
+              )
+          if "LEANBACK_LAUNCHER" not in s:
+              s = re.sub(
+                  r'(<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*/>\s*<category android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>)',
+                  r'\1\n            <intent-filter>\n'
+                  r'                <action android:name="android.intent.action.MAIN" />\n'
+                  r'                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n'
+                  r'            </intent-filter>',
+                  s,
+                  count=1
+              )
           ET.fromstring(s)
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
-
-          # Ensure FileProvider cache-path exists for in-app TV APK updates
-          mkdir -p android/app/src/main/res/xml
-          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <paths xmlns:android="http://schemas.android.com/apk/res/android">
-              <external-path name="my_images" path="." />
-              <cache-path name="my_cache_images" path="." />
-              <external-cache-path name="my_ext_cache" path="." />
-          </paths>
-          EOF
 
           cat << 'EOF' > android/app/src/main/java/com/jjmovies/tv/MainActivity.java
           package com.jjmovies.tv;
 
           import android.content.Intent;
-          import android.content.pm.ActivityInfo;
           import android.content.pm.PackageInfo;
           import android.graphics.Color;
           import android.graphics.drawable.ColorDrawable;
-          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
-          import android.view.KeyEvent;
           import android.view.View;
-          import android.view.ViewGroup;
           import android.view.WindowManager;
           import android.webkit.CookieManager;
           import android.webkit.JavascriptInterface;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
-          import android.widget.FrameLayout;
-          import android.widget.Toast;
-
-          import androidx.core.content.FileProvider;
-
           import com.getcapacitor.BridgeActivity;
-          import com.getcapacitor.BridgeWebChromeClient;
-          import com.getcapacitor.BridgeWebViewClient;
-
-          import java.io.ByteArrayInputStream;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
-          import java.nio.charset.StandardCharsets;
-          import java.util.HashMap;
-          import java.util.Map;
 
           public class MainActivity extends BridgeActivity {
 
-              private static final String API_ORIGIN = "https://jj-movies.pages.dev";
-              private static final String TV_UA =
-                  "Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 JJTV";
-
-              private View customView;
-              private WebChromeClient.CustomViewCallback customViewCallback;
-              private FrameLayout fullscreenContainer;
-
-              private volatile String cachedSeriesTitle = "";
-              private volatile String cachedEpisodesJson = "";
-              private volatile String cachedCurrentEpId = "";
+              private static String pendingSeriesTitle = "";
+              private static String pendingSeriesEpisodesJson = "[]";
+              private static String pendingCurrentEpisodeId = "";
 
               private void hideSystemUi() {
                   getWindow().getDecorView().setSystemUiVisibility(
@@ -236,181 +206,20 @@ jobs:
                   );
               }
 
-              private void closeCustomView() {
-                  if (customView == null) return;
-                  ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-                  if (fullscreenContainer != null) {
-                      decor.removeView(fullscreenContainer);
-                  }
-                  fullscreenContainer = null;
-                  customView = null;
-                  if (customViewCallback != null) {
-                      customViewCallback.onCustomViewHidden();
-                      customViewCallback = null;
-                  }
-                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-                  hideSystemUi();
-              }
-
-              private WebResourceResponse proxyApiRequest(Uri uri, WebResourceRequest request) {
-                  try {
-                      String path = uri.getPath() != null ? uri.getPath() : "";
-                      String query = uri.getEncodedQuery();
-                      String remoteUrl = API_ORIGIN + path + (query != null && !query.isEmpty() ? ("?" + query) : "");
-
-                      HttpURLConnection conn = (HttpURLConnection) new URL(remoteUrl).openConnection();
-                      conn.setInstanceFollowRedirects(true);
-                      conn.setConnectTimeout(12000);
-                      conn.setReadTimeout(15000);
-                      conn.setRequestMethod(request.getMethod() != null ? request.getMethod() : "GET");
-                      conn.setRequestProperty("Origin", API_ORIGIN);
-                      conn.setRequestProperty("Referer", API_ORIGIN + "/");
-                      conn.setRequestProperty("X-Requested-With", "JJMovies");
-                      conn.setRequestProperty("User-Agent", TV_UA);
-
-                      int code = conn.getResponseCode();
-                      String reason = conn.getResponseMessage();
-                      if (reason == null || reason.isEmpty()) reason = (code >= 400 ? "Error" : "OK");
-                      InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                      if (stream == null) {
-                          stream = new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8));
-                      }
-
-                      String mime = "application/json";
-                      String ct = conn.getContentType();
-                      if (ct != null && !ct.isEmpty()) {
-                          int sc = ct.indexOf(';');
-                          mime = (sc > 0 ? ct.substring(0, sc) : ct).trim();
-                      }
-
-                      Map<String, String> headers = new HashMap<>();
-                      headers.put("Cache-Control", "no-store");
-                      headers.put("Access-Control-Allow-Origin", "*");
-
-                      return new WebResourceResponse(mime, "UTF-8", code, reason, headers, stream);
-                  } catch (Exception e) {
-                      byte[] errBytes = ("{\"error\":\"" + (e.getMessage() != null ? e.getMessage().replace("\"", "") : "Network error") + "\"}")
-                          .getBytes(StandardCharsets.UTF_8);
-                      Map<String, String> headers = new HashMap<>();
-                      headers.put("Cache-Control", "no-store");
-                      return new WebResourceResponse("application/json", "UTF-8", 502, "Bad Gateway", headers, new ByteArrayInputStream(errBytes));
-                  }
-              }
-
-              public class TvNativeBridge {
-                  @JavascriptInterface
-                  public void playVideo(String url, String title) {
-                      playVideoWithAudio(url, "", "[]", title);
-                  }
-
-                  @JavascriptInterface
-                  public void playVideoWithQuality(String hdUrl, String saverUrl, String title) {
-                      playVideoWithAudio(hdUrl, saverUrl, "[]", title);
-                  }
-
-                  @JavascriptInterface
-                  public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
-                      runOnUiThread(() -> {
-                          String safeHd = hdUrl != null ? hdUrl.trim() : "";
-                          String safeSaver = saverUrl != null ? saverUrl.trim() : "";
-                          String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
-                          Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
-                          intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
-                          intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
-                          intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
-                          intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
-                          if (!cachedEpisodesJson.isEmpty()) {
-                              intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_TITLE, cachedSeriesTitle);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_EPISODES_JSON, cachedEpisodesJson);
-                              intent.putExtra(VlcPlayerActivity.EXTRA_CURRENT_EP_ID, cachedCurrentEpId);
-                          }
-                          startActivity(intent);
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void playEmbedInVlc(String embedUrl, String title) {
-                      if (embedUrl == null || embedUrl.trim().isEmpty()) return;
-                      runOnUiThread(() -> {
-                          Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
-                          intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
-                          intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
-                          startActivity(intent);
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public void setSeriesEpisodes(String seriesTitle, String episodesJson, String currentEpId) {
-                      cachedSeriesTitle = seriesTitle != null ? seriesTitle : "";
-                      cachedEpisodesJson = episodesJson != null ? episodesJson : "";
-                      cachedCurrentEpId = currentEpId != null ? currentEpId : "";
-                  }
-
-                  @JavascriptInterface
-                  public int getAppVersionCode() {
-                      try {
-                          PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                              return (int) pInfo.getLongVersionCode();
-                          }
-                          return pInfo.versionCode;
-                      } catch (Exception e) {
-                          return 1;
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void downloadAndInstallApk(String apkUrl) {
-                      if (apkUrl == null || apkUrl.trim().isEmpty()) return;
-                      new Thread(() -> {
-                          HttpURLConnection conn = null;
-                          try {
-                              conn = (HttpURLConnection) new URL(apkUrl.trim()).openConnection();
-                              conn.setInstanceFollowRedirects(true);
-                              conn.setConnectTimeout(15000);
-                              conn.setReadTimeout(60000);
-                              if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
-
-                              File outFile = new File(getCacheDir(), "jj-movies-tv-update.apk");
-                              try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(outFile)) {
-                                  byte[] buf = new byte[16384];
-                                  int n;
-                                  while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                              }
-
-                              Uri apkUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", outFile);
-                              Intent install = new Intent(Intent.ACTION_VIEW);
-                              install.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                              install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                              runOnUiThread(() -> startActivity(install));
-                          } catch (Exception e) {
-                              runOnUiThread(() -> Toast.makeText(MainActivity.this, "Update download failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                          } finally {
-                              if (conn != null) conn.disconnect();
-                          }
-                      }).start();
-                  }
-
-                  @JavascriptInterface
-                  public void exitApp() {
-                      runOnUiThread(MainActivity.this::finish);
-                  }
-              }
-
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   WebView.setWebContentsDebuggingEnabled(false);
 
-                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
-                  getWindow().setStatusBarColor(Color.BLACK);
-                  getWindow().setNavigationBarColor(Color.BLACK);
-                  getWindow().getDecorView().setBackgroundColor(Color.BLACK);
+                  getWindow().setBackgroundDrawable(new ColorDrawable(Color.parseColor("#000000")));
+                  getWindow().setStatusBarColor(Color.parseColor("#000000"));
+                  getWindow().setNavigationBarColor(Color.parseColor("#000000"));
+                  getWindow().getDecorView().setBackgroundColor(Color.parseColor("#000000"));
                   hideSystemUi();
 
                   WebView wv = getBridge().getWebView();
+                  wv.setBackgroundColor(Color.BLACK);
                   WebSettings ws = wv.getSettings();
                   ws.setMediaPlaybackRequiresUserGesture(false);
                   ws.setJavaScriptEnabled(true);
@@ -419,80 +228,106 @@ jobs:
                   ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
                   ws.setSupportMultipleWindows(false);
                   ws.setJavaScriptCanOpenWindowsAutomatically(false);
-                  ws.setUserAgentString(TV_UA);
+
+                  String ua = ws.getUserAgentString();
+                  if (ua != null) {
+                      ws.setUserAgentString(ua.replace("; wv", "") + " JJTV/1.0");
+                  }
 
                   CookieManager cm = CookieManager.getInstance();
                   cm.setAcceptCookie(true);
                   cm.setAcceptThirdPartyCookies(wv, true);
 
-                  TvNativeBridge bridgeObj = new TvNativeBridge();
+                  Object bridgeObj = new Object() {
+                      @JavascriptInterface
+                      public void setSeriesEpisodes(String seriesTitle, String episodesJson, String currentEpisodeId) {
+                          pendingSeriesTitle = seriesTitle != null ? seriesTitle.trim() : "";
+                          pendingSeriesEpisodesJson = (episodesJson != null && !episodesJson.trim().isEmpty())
+                                  ? episodesJson.trim() : "[]";
+                          pendingCurrentEpisodeId = currentEpisodeId != null ? currentEpisodeId.trim() : "";
+                      }
+
+                      @JavascriptInterface
+                      public void playVideo(String url, String title) {
+                          playVideoWithQuality(url, "", title);
+                      }
+
+                      @JavascriptInterface
+                      public void playVideoWithQuality(String hdUrl, String saverUrl, String title) {
+                          playVideoWithAudio(hdUrl, saverUrl, "[]", title);
+                      }
+
+                      @JavascriptInterface
+                      public void playVideoWithAudio(String hdUrl, String saverUrl, String audioTracksJson, String title) {
+                          runOnUiThread(() -> {
+                              String safeHd = hdUrl != null ? hdUrl.trim() : "";
+                              String safeSaver = saverUrl != null ? saverUrl.trim() : "";
+                              String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
+                              Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_AUDIO_TRACKS_JSON, safeAudio);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_TITLE, title);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_TITLE, pendingSeriesTitle);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_SERIES_EPISODES_JSON, pendingSeriesEpisodesJson);
+                              intent.putExtra(VlcPlayerActivity.EXTRA_CURRENT_EPISODE_ID, pendingCurrentEpisodeId);
+                              startActivity(intent);
+                          });
+                      }
+
+                      @JavascriptInterface
+                      public void playEmbedInVlc(String embedUrl, String title) {
+                          if (embedUrl == null || embedUrl.trim().isEmpty()) return;
+                          runOnUiThread(() -> {
+                              Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
+                              intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
+                              intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
+                              startActivity(intent);
+                          });
+                      }
+
+                      @JavascriptInterface
+                      public int getAppVersionCode() {
+                          try {
+                              PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                  return (int) pInfo.getLongVersionCode();
+                              }
+                              return pInfo.versionCode;
+                          } catch (Exception e) {
+                              return 1;
+                          }
+                      }
+
+                      @JavascriptInterface
+                      public void exitApp() {
+                          runOnUiThread(() -> {
+                              finishAffinity();
+                              System.exit(0);
+                          });
+                      }
+                  };
+
                   wv.addJavascriptInterface(bridgeObj, "AndroidVlc");
                   wv.addJavascriptInterface(bridgeObj, "AndroidTV");
-
-                  // Proxy local /api/* calls to Cloudflare Pages API (UI stays 100% local in APK)
-                  getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                          if (request != null && request.getUrl() != null) {
-                              Uri uri = request.getUrl();
-                              String host = uri.getHost() != null ? uri.getHost() : "";
-                              String path = uri.getPath() != null ? uri.getPath() : "";
-                              if ("localhost".equalsIgnoreCase(host) && path.startsWith("/api/")) {
-                                  return proxyApiRequest(uri, request);
-                              }
-                          }
-                          return super.shouldInterceptRequest(view, request);
-                      }
-                  });
-
-                  wv.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
-                      @Override
-                      public void onShowCustomView(View view, WebChromeClient.CustomViewCallback callback) {
-                          if (customView != null) {
-                              callback.onCustomViewHidden();
-                              return;
-                          }
-                          customView = view;
-                          customViewCallback = callback;
-
-                          fullscreenContainer = new FrameLayout(MainActivity.this);
-                          fullscreenContainer.setBackgroundColor(Color.BLACK);
-                          fullscreenContainer.addView(view, new FrameLayout.LayoutParams(
-                              ViewGroup.LayoutParams.MATCH_PARENT,
-                              ViewGroup.LayoutParams.MATCH_PARENT));
-
-                          ((ViewGroup) getWindow().getDecorView()).addView(
-                              fullscreenContainer,
-                              new ViewGroup.LayoutParams(
-                                  ViewGroup.LayoutParams.MATCH_PARENT,
-                                  ViewGroup.LayoutParams.MATCH_PARENT));
-                          hideSystemUi();
-                      }
-
-                      @Override
-                      public void onHideCustomView() {
-                          closeCustomView();
-                      }
-                  });
               }
 
               @Override
-              public boolean onKeyDown(int keyCode, KeyEvent event) {
-                  if (keyCode == KeyEvent.KEYCODE_BACK) {
-                      if (customView != null) {
-                          closeCustomView();
-                          return true;
-                      }
-                      WebView wv = getBridge() != null ? getBridge().getWebView() : null;
-                      if (wv != null) {
-                          wv.evaluateJavascript("(function(){ return typeof window.handleTvBack === 'function' ? window.handleTvBack() : 'exit'; })()", result -> {
-                              if ("\"handled\"".equals(result)) return;
-                              finish();
-                          });
-                          return true;
-                      }
+              public void onBackPressed() {
+                  WebView wv = (getBridge() != null) ? getBridge().getWebView() : null;
+                  if (wv != null) {
+                      wv.evaluateJavascript(
+                          "(function(){ if(typeof window.handleTvBack==='function'){ return window.handleTvBack(); } return 'exit'; })();",
+                          val -> {
+                              String clean = val != null ? val.replace("\"", "").trim() : "";
+                              if (!"handled".equals(clean)) {
+                                  runOnUiThread(MainActivity.super::onBackPressed);
+                              }
+                          }
+                      );
+                      return;
                   }
-                  return super.onKeyDown(keyCode, event);
+                  super.onBackPressed();
               }
 
               @Override
@@ -507,6 +342,14 @@ jobs:
                       }
                   } catch (Exception ignored) {}
               }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      hideSystemUi();
+                  }
+              }
           }
           EOF
 
@@ -514,7 +357,6 @@ jobs:
           package com.jjmovies.tv;
 
           import android.content.Intent;
-          import android.content.pm.ActivityInfo;
           import android.graphics.Color;
           import android.os.Bundle;
           import android.os.Handler;
@@ -565,6 +407,7 @@ jobs:
                   if (!streamCaptured.get() && !isFinishing()) {
                       if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
                       if (hintBanner != null) hintBanner.setVisibility(View.VISIBLE);
+                      triggerTvAutoPlayJs();
                   }
               };
 
@@ -623,16 +466,14 @@ jobs:
                       || (u.contains("mime=video") && !u.contains("preview"));
               }
 
-              private void triggerCenterPlayJs() {
-                  if (snifferWebView == null) return;
+              private void triggerTvAutoPlayJs() {
+                  if (snifferWebView == null || streamCaptured.get()) return;
                   String js = "(function(){"
                       + "try{"
-                      + "  if(window.jwplayer && typeof jwplayer().play==='function'){ jwplayer().play(true); }"
-                      + "  var btns=document.querySelectorAll('.jw-icon-display,.plyr__control--overlaid,.vjs-big-play-button,button[aria-label*=Play]');"
-                      + "  if(btns.length){ btns[0].click(); }"
-                      + "  var el=document.elementFromPoint(window.innerWidth/2, window.innerHeight/2);"
-                      + "  if(el){ el.click(); }"
-                      + "  var v=document.querySelector('video'); if(v){ v.muted=false; v.play().catch(function(){}); }"
+                      + "  if(window.jwplayer && typeof jwplayer==='function'){ try{ jwplayer().play(true); }catch(e){} }"
+                      + "  var btns=document.querySelectorAll('.jw-icon-display,.plyr__control--overlaid,.vjs-big-play-button,button[aria-label*=Play],[class*=play]');"
+                      + "  for(var i=0;i<btns.length;i++){ try{ btns[i].click(); }catch(e){} }"
+                      + "  var v=document.querySelector('video'); if(v){ v.muted=false; var p=v.play(); if(p && p.catch) p.catch(function(){}); }"
                       + "}catch(e){}"
                       + "})();";
                   snifferWebView.evaluateJavascript(js, null);
@@ -641,7 +482,6 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                   hideSystemUi();
 
@@ -667,11 +507,11 @@ jobs:
                   ));
 
                   hintBanner = new TextView(this);
-                  hintBanner.setText("▶ Press OK on TV Remote to Play — opening in JJ Dolby Player");
+                  hintBanner.setText("Press OK / Play on TV remote — opening in JJ Dolby Player automatically");
                   hintBanner.setTextColor(Color.WHITE);
-                  hintBanner.setTextSize(14f);
-                  hintBanner.setBackgroundColor(Color.parseColor("#CCE50914"));
-                  hintBanner.setPadding(24, 16, 24, 16);
+                  hintBanner.setTextSize(13f);
+                  hintBanner.setBackgroundColor(Color.parseColor("#DDE50914"));
+                  hintBanner.setPadding(24, 14, 24, 14);
                   hintBanner.setGravity(Gravity.CENTER);
                   hintBanner.setVisibility(View.GONE);
                   root.addView(hintBanner, new FrameLayout.LayoutParams(
@@ -690,7 +530,7 @@ jobs:
                   loadingOverlay.addView(pb);
 
                   TextView tvLoad = new TextView(this);
-                  tvLoad.setText("⚡ Extracting stream for JJ TV Dolby Player...");
+                  tvLoad.setText("Extracting stream for JJ TV Player...");
                   tvLoad.setTextColor(Color.WHITE);
                   tvLoad.setTextSize(15f);
                   tvLoad.setPadding(0, 24, 0, 0);
@@ -757,19 +597,21 @@ jobs:
                       public void onPageFinished(WebView view, String url) {
                           super.onPageFinished(view, url);
                           if (url != null && !url.isEmpty()) lastPageUrl = url;
-                          triggerCenterPlayJs();
+                          triggerTvAutoPlayJs();
+                          handler.postDelayed(() -> triggerTvAutoPlayJs(), 1200);
+                          handler.postDelayed(() -> triggerTvAutoPlayJs(), 2600);
                       }
                   });
 
-                  handler.postDelayed(revealWebViewRunnable, 5000L);
+                  handler.postDelayed(revealWebViewRunnable, 4000L);
                   snifferWebView.loadUrl(lastPageUrl);
               }
 
               @Override
               public boolean onKeyDown(int keyCode, KeyEvent event) {
-                  if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                      triggerCenterPlayJs();
-                      return true;
+                  if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                          || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                      triggerTvAutoPlayJs();
                   }
                   return super.onKeyDown(keyCode, event);
               }
@@ -793,6 +635,12 @@ jobs:
                       startActivity(intent);
                       finish();
                   });
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  hideSystemUi();
               }
 
               @Override
@@ -823,7 +671,6 @@ jobs:
           open(p, "w", encoding="utf-8").write(s)
           PYEOF
 
-          # 100% local bundled assets config (zero remote server.url)
           node -e '
           const fs=require("fs");
           const f="capacitor.config.json";
@@ -831,46 +678,14 @@ jobs:
             const c=JSON.parse(fs.readFileSync(f,"utf8"));
             c.backgroundColor="#000000";
             c.android=Object.assign({},c.android,{backgroundColor:"#000000",webContentsDebuggingEnabled:false});
-            c.server={androidScheme:"https",hostname:"localhost",cleartext:false};
+            c.server=Object.assign({},c.server,{cleartext:false});
             fs.writeFileSync(f,JSON.stringify(c,null,2));
           }'
 
-      - name: 🎨 Generate App Icon & Android TV Leanback Banner
-        run: |
-          if [ -d assets ]; then
-            npm install @capacitor/assets --save-dev
-            npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000' || true
-          fi
-
-          RES=android/app/src/main/res
-          mkdir -p $RES/values $RES/drawable
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
-
-          for f in $RES/mipmap-anydpi-v26/ic_launcher.xml $RES/mipmap-anydpi-v26/ic_launcher_round.xml; do
-            if [ -f "$f" ]; then
-              sed -i 's#@mipmap/ic_launcher_background#@color/ic_launcher_background#g' "$f"
-            fi
-          done
-
-          cat << 'EOF' > $RES/drawable/tv_banner.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item>
-                  <shape android:shape="rectangle">
-                      <gradient
-                          android:angle="315"
-                          android:startColor="#000000"
-                          android:centerColor="#1E0A10"
-                          android:endColor="#E50914" />
-                  </shape>
-              </item>
-          </layer-list>
-          EOF
-
-      - name: 🔄 Sync Local TV Bundle to Android
+      - name: Sync Web Code to Android TV
         run: npx cap sync android
 
-      - name: 🩹 Fix Maven Central Mirror & Remove Kotlin Duplicates
+      - name: Fix Maven Central Mirror & Remove Kotlin Duplicates
         run: |
           python3 - << 'PYEOF'
           import os
@@ -893,39 +708,11 @@ jobs:
           }
           EOF
 
-      - name: 🎬 Inject True Dolby TV LibVLC Player, Layouts & R8 Obfuscation
+      - name: Inject Pure LibVLC TV Player & R8 Rules
         run: |
-          python3 - << 'PYEOF'
-          import re
-          p = "android/app/build.gradle"
-          s = open(p, encoding="utf-8").read()
-          if "abiFilters" not in s:
-              s = re.sub(
-                  r'(defaultConfig\s*\{)',
-                  r'\1\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }',
-                  s,
-                  count=1
-              )
-          s = re.sub(
-              r'minifyEnabled\s+false',
-              'minifyEnabled true\n            signingConfig signingConfigs.debug',
-              s
-          )
-          deps_add = (
-              '    implementation "org.videolan.android:libvlc-all:3.6.3"\n'
-              '    implementation "androidx.appcompat:appcompat:1.6.1"\n'
-          )
-          if "libvlc-all" not in s:
-              if re.search(r'dependencies\s*\{', s):
-                  s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps_add, s, count=1)
-              else:
-                  s += '\ndependencies {\n' + deps_add + '}\n'
-          open(p, "w", encoding="utf-8").write(s)
-          PYEOF
-
           cat << 'EOF' >> android/app/proguard-rules.pro
 
-          # Keep Capacitor, TV Bridge, Sniffer & LibVLC
+          # Keep Capacitor, JavascriptInterface, EmbedSniffer & LibVLC TV
           -keep class com.getcapacitor.** { *; }
           -keep class org.videolan.libvlc.** { *; }
           -keepclassmembers class * {
@@ -946,16 +733,14 @@ jobs:
               additions += """        <activity
                       android:name=".VlcPlayerActivity"
                       android:exported="false"
-                      android:screenOrientation="landscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|smallestScreenSize|screenLayout|uiMode"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
                       android:theme="@style/AppTheme.NoActionBar" />
           """
           if "EmbedSnifferActivity" not in s:
               additions += """        <activity
                       android:name=".EmbedSnifferActivity"
                       android:exported="false"
-                      android:screenOrientation="landscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|smallestScreenSize|screenLayout|uiMode"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
                       android:theme="@style/AppTheme.NoActionBar" />
           """
           if additions:
@@ -967,83 +752,29 @@ jobs:
           mkdir -p android/app/src/main/res/drawable
           mkdir -p android/app/src/main/res/layout
 
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_tv_focus_btn.xml
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_circle.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <selector xmlns:android="http://schemas.android.com/apk/res/android">
-              <item android:state_focused="true">
-                  <shape android:shape="oval">
-                      <solid android:color="#E50914" />
-                      <stroke android:width="2.5dp" android:color="#FFFFFF" />
-                  </shape>
-              </item>
-              <item>
-                  <shape android:shape="oval">
-                      <solid android:color="#44000000" />
-                      <stroke android:width="1.5dp" android:color="#66FFFFFF" />
-                  </shape>
-              </item>
-          </selector>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+              <solid android:color="#33000000" />
+              <stroke android:width="2.2dp" android:color="#FFFFFF" />
+          </shape>
           EOF
 
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_resume_btn.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <selector xmlns:android="http://schemas.android.com/apk/res/android">
-              <item android:state_focused="true">
-                  <shape android:shape="rectangle">
-                      <solid android:color="#E50914" />
-                      <corners android:radius="10dp" />
-                      <stroke android:width="2.5dp" android:color="#FFFFFF" />
-                  </shape>
-              </item>
-              <item>
-                  <shape android:shape="rectangle">
-                      <solid android:color="#22304A" />
-                      <corners android:radius="10dp" />
-                      <stroke android:width="1dp" android:color="#44FFFFFF" />
-                  </shape>
-              </item>
-          </selector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_track_item.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <selector xmlns:android="http://schemas.android.com/apk/res/android">
-              <item android:state_focused="true">
-                  <shape android:shape="rectangle">
-                      <solid android:color="#E50914" />
-                      <corners android:radius="8dp" />
-                      <stroke android:width="2dp" android:color="#FFFFFF" />
-                  </shape>
-              </item>
-              <item>
-                  <shape android:shape="rectangle">
-                      <solid android:color="#00000000" />
-                      <corners android:radius="8dp" />
-                  </shape>
-              </item>
-          </selector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_tv_panel.xml
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_jj_hud_pill.xml
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F00D111C" />
-              <corners android:radius="16dp" />
-              <stroke android:width="1.5dp" android:color="#88E50914" />
+              <solid android:color="#E00D1118" />
+              <corners android:radius="14dp" />
+              <stroke android:width="1.4dp" android:color="#E50914" />
           </shape>
           EOF
 
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_top_grad.xml
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_quality_pill.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <gradient android:angle="270" android:startColor="#AA000000" android:endColor="#00000000" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_bottom_grad.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android">
-              <gradient android:angle="90" android:startColor="#BB000000" android:endColor="#00000000" />
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#CC0D1118" />
+              <corners android:radius="18dp" />
+              <stroke android:width="1.4dp" android:color="#E50914" />
           </shape>
           EOF
 
@@ -1059,12 +790,6 @@ jobs:
           </vector>
           EOF
 
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_back.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFF" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"/>
-          </vector>
-          EOF
-
           cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_tracks.xml
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
               <path android:fillColor="#FFFFFF" android:pathData="M20,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.1,4 20,4zM4,12h4v2H4V12zM14,18H4v-2h10V18zM20,18h-4v-2h4V18zM20,14H10v-2h10V14z"/>
@@ -1077,9 +802,30 @@ jobs:
           </vector>
           EOF
 
+          cat << 'EOF' > android/app/src/main/res/drawable/ic_vlc_back.xml
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFF" android:pathData="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"/>
+          </vector>
+          EOF
+
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_top_grad.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <gradient android:angle="270" android:startColor="#99000000" android:endColor="#00000000" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_vlc_bottom_grad.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <gradient android:angle="90" android:startColor="#AA000000" android:endColor="#00000000" />
+          </shape>
+          EOF
+
           cat << 'EOF' > android/app/src/main/res/layout/activity_vlc_player.xml
           <?xml version="1.0" encoding="utf-8"?>
           <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/vlc_root"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:background="#000000">
@@ -1089,48 +835,62 @@ jobs:
                   android:layout_width="match_parent"
                   android:layout_height="match_parent" />
 
-              <!-- Buffering Box -->
               <LinearLayout
-                  android:id="@+id/vlc_loading_box"
+                  android:id="@+id/loading_brand_container"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
                   android:layout_centerInParent="true"
-                  android:background="@drawable/bg_tv_panel"
+                  android:background="@drawable/bg_jj_hud_pill"
                   android:gravity="center"
                   android:orientation="vertical"
-                  android:padding="22dp"
+                  android:paddingStart="24dp"
+                  android:paddingTop="16dp"
+                  android:paddingEnd="24dp"
+                  android:paddingBottom="16dp"
                   android:visibility="visible">
 
                   <ProgressBar
-                      android:layout_width="42dp"
-                      android:layout_height="42dp"
+                      android:id="@+id/vlc_loading"
+                      android:layout_width="40dp"
+                      android:layout_height="40dp"
                       android:indeterminateTint="#E50914" />
 
                   <TextView
-                      android:id="@+id/tv_buffering_text"
+                      android:id="@+id/tv_loading_brand"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="10dp"
-                      android:text="Loading..."
+                      android:layout_marginTop="8dp"
+                      android:letterSpacing="0.14"
+                      android:text="JJ MOVIES TV"
                       android:textColor="#FFFFFF"
                       android:textSize="14sp"
                       android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/tv_loading_sub"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="2dp"
+                      android:text="Loading..."
+                      android:textColor="#FF4D5A"
+                      android:textSize="12sp" />
               </LinearLayout>
 
-              <!-- Error Banner -->
               <TextView
-                  android:id="@+id/tv_error_banner"
+                  android:id="@+id/tv_gesture_hud"
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
                   android:layout_centerInParent="true"
-                  android:background="@drawable/bg_tv_panel"
-                  android:padding="20dp"
-                  android:textColor="#FF6B6B"
-                  android:textSize="15sp"
+                  android:background="@drawable/bg_jj_hud_pill"
+                  android:paddingStart="22dp"
+                  android:paddingTop="11dp"
+                  android:paddingEnd="22dp"
+                  android:paddingBottom="11dp"
+                  android:textColor="#FFFFFF"
+                  android:textSize="16sp"
                   android:textStyle="bold"
                   android:visibility="gone" />
 
-              <!-- Main TV Controls OSD -->
               <RelativeLayout
                   android:id="@+id/controls_overlay"
                   android:layout_width="match_parent"
@@ -1138,19 +898,19 @@ jobs:
 
                   <RelativeLayout
                       android:layout_width="match_parent"
-                      android:layout_height="76dp"
+                      android:layout_height="72dp"
                       android:layout_alignParentTop="true"
                       android:background="@drawable/bg_vlc_top_grad"
-                      android:paddingStart="28dp"
-                      android:paddingEnd="28dp">
+                      android:paddingStart="20dp"
+                      android:paddingEnd="20dp">
 
                       <ImageButton
                           android:id="@+id/btn_back"
-                          android:layout_width="46dp"
-                          android:layout_height="46dp"
+                          android:layout_width="44dp"
+                          android:layout_height="44dp"
                           android:layout_alignParentStart="true"
                           android:layout_centerVertical="true"
-                          android:background="@drawable/bg_tv_focus_btn"
+                          android:background="?attr/selectableItemBackgroundBorderless"
                           android:focusable="true"
                           android:padding="10dp"
                           android:src="@drawable/ic_vlc_back" />
@@ -1161,27 +921,27 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_centerInParent="true"
                           android:layout_marginStart="64dp"
-                          android:layout_marginEnd="130dp"
+                          android:layout_marginEnd="120dp"
                           android:ellipsize="end"
                           android:gravity="center"
                           android:maxLines="1"
                           android:text="JJ Movies TV"
                           android:textColor="#FFFFFF"
-                          android:textSize="18sp"
-                          android:textStyle="bold" />
+                          android:textSize="17sp" />
 
-                      <Button
-                          android:id="@+id/btn_episodes"
+                      <TextView
+                          android:id="@+id/btn_quality"
                           android:layout_width="wrap_content"
-                          android:layout_height="42dp"
+                          android:layout_height="wrap_content"
                           android:layout_alignParentEnd="true"
                           android:layout_centerVertical="true"
-                          android:background="@drawable/bg_resume_btn"
+                          android:background="@drawable/bg_vlc_quality_pill"
                           android:focusable="true"
-                          android:paddingStart="16dp"
-                          android:paddingEnd="16dp"
-                          android:text="Episodes"
-                          android:textAllCaps="false"
+                          android:paddingStart="14dp"
+                          android:paddingTop="7dp"
+                          android:paddingEnd="14dp"
+                          android:paddingBottom="7dp"
+                          android:text="⚙ Auto"
                           android:textColor="#FFFFFF"
                           android:textSize="13sp"
                           android:textStyle="bold"
@@ -1194,14 +954,16 @@ jobs:
                       android:layout_alignParentBottom="true"
                       android:background="@drawable/bg_vlc_bottom_grad"
                       android:orientation="vertical"
-                      android:paddingStart="32dp"
+                      android:paddingStart="28dp"
                       android:paddingTop="24dp"
-                      android:paddingEnd="32dp"
-                      android:paddingBottom="22dp">
+                      android:paddingEnd="28dp"
+                      android:paddingBottom="18dp">
 
                       <RelativeLayout
                           android:layout_width="match_parent"
-                          android:layout_height="wrap_content">
+                          android:layout_height="wrap_content"
+                          android:paddingStart="4dp"
+                          android:paddingEnd="4dp">
 
                           <TextView
                               android:id="@+id/tv_current_time"
@@ -1227,328 +989,73 @@ jobs:
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
                           android:layout_marginTop="4dp"
-                          android:layout_marginBottom="12dp"
-                          android:focusable="true"
+                          android:layout_marginBottom="10dp"
+                          android:paddingStart="6dp"
+                          android:paddingEnd="6dp"
                           android:progressBackgroundTint="#55FFFFFF"
                           android:progressTint="#E50914"
-                          android:thumbTint="#FFFFFF" />
+                          android:thumbTint="#E50914" />
 
                       <RelativeLayout
                           android:layout_width="match_parent"
-                          android:layout_height="58dp">
+                          android:layout_height="56dp">
 
                           <ImageButton
                               android:id="@+id/btn_tracks"
-                              android:layout_width="48dp"
-                              android:layout_height="48dp"
+                              android:layout_width="46dp"
+                              android:layout_height="46dp"
                               android:layout_alignParentStart="true"
                               android:layout_centerVertical="true"
-                              android:background="@drawable/bg_tv_focus_btn"
+                              android:background="?attr/selectableItemBackgroundBorderless"
                               android:focusable="true"
-                              android:padding="11dp"
+                              android:padding="10dp"
+                              android:scaleType="fitCenter"
                               android:src="@drawable/ic_vlc_tracks" />
 
                           <ImageButton
                               android:id="@+id/btn_play_pause"
-                              android:layout_width="56dp"
-                              android:layout_height="56dp"
+                              android:layout_width="52dp"
+                              android:layout_height="52dp"
                               android:layout_centerInParent="true"
-                              android:background="@drawable/bg_tv_focus_btn"
+                              android:background="@drawable/bg_vlc_circle"
                               android:focusable="true"
-                              android:padding="13dp"
+                              android:padding="12dp"
+                              android:scaleType="fitCenter"
                               android:src="@drawable/ic_vlc_pause" />
 
                           <ImageButton
                               android:id="@+id/btn_aspect"
-                              android:layout_width="48dp"
-                              android:layout_height="48dp"
+                              android:layout_width="46dp"
+                              android:layout_height="46dp"
                               android:layout_alignParentEnd="true"
                               android:layout_centerVertical="true"
-                              android:background="@drawable/bg_tv_focus_btn"
+                              android:background="?attr/selectableItemBackgroundBorderless"
                               android:focusable="true"
-                              android:padding="11dp"
+                              android:padding="10dp"
+                              android:scaleType="fitCenter"
                               android:src="@drawable/ic_vlc_aspect" />
                       </RelativeLayout>
                   </LinearLayout>
-              </RelativeLayout>
 
-              <!-- Quality / Audio / Subtitles 3-Column TV Overlay -->
-              <RelativeLayout
-                  android:id="@+id/tracks_overlay"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent"
-                  android:background="#CC000000"
-                  android:padding="36dp"
-                  android:visibility="gone">
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="match_parent"
-                      android:background="@drawable/bg_tv_panel"
-                      android:orientation="horizontal"
-                      android:padding="22dp">
-
-                      <!-- Column 1: Quality -->
-                      <LinearLayout
-                          android:layout_width="0dp"
-                          android:layout_height="match_parent"
-                          android:layout_weight="1"
-                          android:orientation="vertical"
-                          android:paddingEnd="10dp">
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_marginBottom="10dp"
-                              android:text="🎬 Quality"
-                              android:textColor="#FFFFFF"
-                              android:textSize="16sp"
-                              android:textStyle="bold" />
-
-                          <ScrollView
-                              android:layout_width="match_parent"
-                              android:layout_height="match_parent">
-
-                              <LinearLayout
-                                  android:id="@+id/quality_tracks_container"
-                                  android:layout_width="match_parent"
-                                  android:layout_height="wrap_content"
-                                  android:orientation="vertical" />
-                          </ScrollView>
-                      </LinearLayout>
-
-                      <!-- Column 2: Audio & Dolby Passthrough -->
-                      <LinearLayout
-                          android:layout_width="0dp"
-                          android:layout_height="match_parent"
-                          android:layout_weight="1"
-                          android:orientation="vertical"
-                          android:paddingStart="10dp"
-                          android:paddingEnd="10dp">
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_marginBottom="10dp"
-                              android:text="🔊 Audio (Dolby)"
-                              android:textColor="#FFFFFF"
-                              android:textSize="16sp"
-                              android:textStyle="bold" />
-
-                          <ScrollView
-                              android:layout_width="match_parent"
-                              android:layout_height="match_parent">
-
-                              <LinearLayout
-                                  android:id="@+id/audio_tracks_container"
-                                  android:layout_width="match_parent"
-                                  android:layout_height="wrap_content"
-                                  android:orientation="vertical" />
-                          </ScrollView>
-                      </LinearLayout>
-
-                      <!-- Column 3: Subtitles & Size -->
-                      <LinearLayout
-                          android:layout_width="0dp"
-                          android:layout_height="match_parent"
-                          android:layout_weight="1"
-                          android:orientation="vertical"
-                          android:paddingStart="10dp">
-
-                          <TextView
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:layout_marginBottom="10dp"
-                              android:text="💬 Subtitles"
-                              android:textColor="#FFFFFF"
-                              android:textSize="16sp"
-                              android:textStyle="bold" />
-
-                          <ScrollView
-                              android:layout_width="match_parent"
-                              android:layout_height="0dp"
-                              android:layout_weight="1">
-
-                              <LinearLayout
-                                  android:id="@+id/subtitle_tracks_container"
-                                  android:layout_width="match_parent"
-                                  android:layout_height="wrap_content"
-                                  android:orientation="vertical" />
-                          </ScrollView>
-
-                          <LinearLayout
-                              android:layout_width="match_parent"
-                              android:layout_height="wrap_content"
-                              android:layout_marginTop="10dp"
-                              android:orientation="horizontal">
-
-                              <TextView
-                                  android:layout_width="0dp"
-                                  android:layout_height="wrap_content"
-                                  android:layout_weight="1"
-                                  android:text="Subtitle Size"
-                                  android:textColor="#94A3B8"
-                                  android:textSize="12sp" />
-
-                              <TextView
-                                  android:id="@+id/tv_subtitle_size_val"
-                                  android:layout_width="wrap_content"
-                                  android:layout_height="wrap_content"
-                                  android:text="Normal"
-                                  android:textColor="#FBBF24"
-                                  android:textSize="12sp"
-                                  android:textStyle="bold" />
-                          </LinearLayout>
-
-                          <SeekBar
-                              android:id="@+id/subtitle_size_seekbar"
-                              android:layout_width="match_parent"
-                              android:layout_height="wrap_content"
-                              android:focusable="true"
-                              android:max="3"
-                              android:progress="1"
-                              android:progressTint="#FBBF24"
-                              android:thumbTint="#FFFFFF" />
-                      </LinearLayout>
-                  </LinearLayout>
-              </RelativeLayout>
-
-              <!-- Episodes Drawer Overlay -->
-              <RelativeLayout
-                  android:id="@+id/episodes_overlay"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent"
-                  android:background="#CC000000"
-                  android:padding="40dp"
-                  android:visibility="gone">
-
-                  <LinearLayout
-                      android:layout_width="match_parent"
-                      android:layout_height="match_parent"
-                      android:background="@drawable/bg_tv_panel"
-                      android:orientation="vertical"
-                      android:padding="22dp">
-
-                      <TextView
-                          android:id="@+id/tv_episodes_header"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_marginBottom="12dp"
-                          android:text="Episodes"
-                          android:textColor="#FFFFFF"
-                          android:textSize="18sp"
-                          android:textStyle="bold" />
-
-                      <HorizontalScrollView
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginBottom="12dp">
-
-                          <LinearLayout
-                              android:id="@+id/season_tabs_container"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:orientation="horizontal" />
-                      </HorizontalScrollView>
-
-                      <ScrollView
-                          android:layout_width="match_parent"
-                          android:layout_height="0dp"
-                          android:layout_weight="1">
-
-                          <LinearLayout
-                              android:id="@+id/episodes_list_container"
-                              android:layout_width="match_parent"
-                              android:layout_height="wrap_content"
-                              android:orientation="vertical" />
-                      </ScrollView>
-                  </LinearLayout>
-              </RelativeLayout>
-
-              <!-- Continue Watching / Resume Overlay -->
-              <RelativeLayout
-                  android:id="@+id/resume_overlay"
-                  android:layout_width="match_parent"
-                  android:layout_height="match_parent"
-                  android:background="#DD000000"
-                  android:gravity="center"
-                  android:visibility="gone">
-
-                  <LinearLayout
-                      android:layout_width="420dp"
-                      android:layout_height="wrap_content"
-                      android:background="@drawable/bg_tv_panel"
-                      android:gravity="center"
-                      android:orientation="vertical"
-                      android:padding="26dp">
-
-                      <TextView
-                          android:id="@+id/tv_resume_title"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:gravity="center"
-                          android:text="Continue Watching?"
-                          android:textColor="#FFFFFF"
-                          android:textSize="19sp"
-                          android:textStyle="bold" />
-
-                      <TextView
-                          android:id="@+id/tv_resume_subtitle"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="6dp"
-                          android:layout_marginBottom="18dp"
-                          android:textColor="#CBD5E1"
-                          android:textSize="14sp" />
-
-                      <Button
-                          android:id="@+id/btn_resume_continue"
-                          android:layout_width="match_parent"
-                          android:layout_height="46dp"
-                          android:layout_marginBottom="10dp"
-                          android:background="@drawable/bg_resume_btn"
-                          android:focusable="true"
-                          android:text="▶ Continue"
-                          android:textAllCaps="false"
-                          android:textColor="#FFFFFF"
-                          android:textSize="15sp"
-                          android:textStyle="bold" />
-
-                      <Button
-                          android:id="@+id/btn_resume_restart"
-                          android:layout_width="match_parent"
-                          android:layout_height="44dp"
-                          android:background="@drawable/bg_resume_btn"
-                          android:focusable="true"
-                          android:text="↺ Start Over"
-                          android:textAllCaps="false"
-                          android:textColor="#FFFFFF"
-                          android:textSize="14sp" />
-                  </LinearLayout>
               </RelativeLayout>
 
           </RelativeLayout>
           EOF
 
-          VLC_SRC=$(find . -maxdepth 8 -name "VlcPlayerActivity.java" -not -path "./android/*" | head -n 1)
-          if [ -z "$VLC_SRC" ]; then
-            echo "ERROR: VlcPlayerActivity.java not found in repository!"
-            exit 1
-          fi
-          cp "$VLC_SRC" android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
+          cp VlcPlayerActivity.java android/app/src/main/java/com/jjmovies/tv/VlcPlayerActivity.java
 
-      - name: 🔨 Build Obfuscated TV Release APK (R8)
+      - name: Build Obfuscated Release TV APK (R8)
         working-directory: ./android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: 🚀 Copy Output TV APK
+      - name: Copy Output TV APK
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk ./jj-movies-tv.apk
 
-      - name: 📤 Upload TV APK Artifact
+      - name: Upload TV APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jj-movies-tv-v${{ github.event.inputs.app_version || '2.0.0' }}
+          name: jj-movies-tv-v${{ github.event.inputs.app_version || '1.0.0' }}
           path: ./jj-movies-tv.apk
