@@ -1303,7 +1303,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         } catch (Throwable ignored) {}
     }
 
-    // ---------- Crash-Proof LibVLC Engine (True Dolby Atmos / DD+ / DTS / TrueHD Bitstream) ----------
+    // ---------- Crash-Proof LibVLC Engine (True Dolby Atmos / DD+ / DTS / DTS-HD / TrueHD) ----------
     private boolean ensureVlcEngine(boolean forceRecreate) {
         try {
             if (forceRecreate) {
@@ -1323,21 +1323,26 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
             ArrayList<String> options = new ArrayList<>();
             options.add("--aout=audiotrack");
-            options.add("--avcodec-hw=any");
             options.add("--network-caching=1200");
-            options.add("--clock-jitter=0");
             options.add("--file-caching=800");
             options.add("--http-reconnect");
             options.add("--freetype-rel-fontsize=" + currentSubFontSize);
             options.add("--sub-margin=45");
             if (dolbyPassthroughEnabled) {
                 options.add("--spdif");
-                options.add("--audio-passthrough");
             } else {
                 options.add("--audio-time-stretch");
             }
 
-            libVLC = new LibVLC(this, options);
+            try {
+                libVLC = new LibVLC(this, options);
+            } catch (Throwable fallbackErr) {
+                ArrayList<String> safeOpts = new ArrayList<>();
+                safeOpts.add("--aout=audiotrack");
+                if (dolbyPassthroughEnabled) safeOpts.add("--spdif");
+                libVLC = new LibVLC(this, safeOpts);
+            }
+
             mediaPlayer = new MediaPlayer(libVLC);
             mediaPlayer.attachViews(videoLayout, null, false, false);
             mediaPlayer.setVideoScale(scaleTypes[aspectMode]);
