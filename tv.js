@@ -568,6 +568,7 @@
   function isDirectMediaUrl(url) {
     if (!url) return false;
     var val = String(url).trim();
+    if (val.indexOf("ENC:") === 0) return true;
     return /\.(mp4|mkv|webm|m3u8|avi|mov|ts|flv|m4v)(\?.*)?$/i.test(val) ||
       /\/h\/\d+\/[a-f0-9]+\//i.test(val) ||
       /pixeldrain\.com\/api\/file\//i.test(val) ||
