@@ -4,15 +4,22 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -41,11 +48,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.NetworkInterface;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +73,8 @@ public class VlcPlayerActivity extends AppCompatActivity {
     public static final String EXTRA_CURRENT_EPISODE_ID = "current_episode_id";
     public static final String EXTRA_REFERER = "video_referer";
     public static final String EXTRA_USER_AGENT = "video_ua";
+
+    private static final String STREAM_DECODE_KEY = "JJ_TV_SECRET_2026_X9";
 
     private static final String DEFAULT_UA =
         "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -269,8 +280,90 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     };
 
+    // ---------- Anti-Sniffer & Native URL Decoder ----------
+    private boolean isVpnOrProxyOrSnifferActive() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network activeNet = cm.getActiveNetwork();
+                if (activeNet != null) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(activeNet);
+                    if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            Enumeration<NetworkInterface> nis = NetworkInterface.getNetworkInterfaces();
+            if (nis != null) {
+                while (nis.hasMoreElements()) {
+                    NetworkInterface ni = nis.nextElement();
+                    if (ni != null && ni.isUp()) {
+                        String name = ni.getName() != null ? ni.getName().toLowerCase(Locale.US) : "";
+                        if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("pptp")) return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            String proxyHost = System.getProperty("http.proxyHost");
+            String httpsProxy = System.getProperty("https.proxyHost");
+            if ((proxyHost != null && !proxyHost.trim().isEmpty())
+                || (httpsProxy != null && !httpsProxy.trim().isEmpty())) return true;
+        } catch (Throwable ignored) {}
+
+        String[] snifferPkgs = {
+            "com.emanuelef.remote_capture",
+            "com.guoshi.httpcanary",
+            "com.guoshi.httpcanary.premium",
+            "app.greyshirts.sslcapture",
+            "com.reqable.android",
+            "com.minhui.networkcapture"
+        };
+        PackageManager pm = getPackageManager();
+        for (String pkg : snifferPkgs) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                return true;
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private void killForSecurity() {
+        try {
+            if (mediaPlayer != null) {
+                mediaPlayer.stop();
+                mediaPlayer.release();
+                mediaPlayer = null;
+            }
+        } catch (Throwable ignored) {}
+        Toast.makeText(this, "Security Alert: Sniffer / VPN detected.", Toast.LENGTH_LONG).show();
+        finishAffinity();
+        Process.killProcess(Process.myPid());
+        System.exit(1);
+    }
+
+    private String decodeProtectedUrl(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (!s.startsWith("ENC:")) return s;
+        try {
+            byte[] cipher = Base64.decode(s.substring(4), Base64.DEFAULT);
+            byte[] keyBytes = STREAM_DECODE_KEY.getBytes(StandardCharsets.UTF_8);
+            byte[] out = new byte[cipher.length];
+            for (int i = 0; i < cipher.length; i++) {
+                out[i] = (byte) (cipher[i] ^ keyBytes[i % keyBytes.length]);
+            }
+            return new String(out, StandardCharsets.UTF_8).trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private String normalizeStreamTarget(String input) {
-        String s = input == null ? "" : input.trim();
+        String s = decodeProtectedUrl(input);
         if (s.isEmpty()) return "";
         int qIdx = s.indexOf('?');
         String pathPart = qIdx >= 0 ? s.substring(0, qIdx) : s;
@@ -1419,6 +1512,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
     }
 
     private void playMediaFast(long resumePositionMs, int restoreAudioId, int restoreSpuId, boolean forceRecreateEngine) {
+        if (isVpnOrProxyOrSnifferActive()) {
+            killForSecurity();
+            return;
+        }
         try {
             dpadSeekTargetMs = -1L;
             handler.removeCallbacks(commitDpadSeekRunnable);
@@ -1466,6 +1563,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (isVpnOrProxyOrSnifferActive()) {
+            killForSecurity();
+            return;
+        }
         try {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSystemUi();
@@ -1957,6 +2058,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (isVpnOrProxyOrSnifferActive()) {
+            killForSecurity();
+            return;
+        }
         hideSystemUi();
         ensureMusicAudioHealthy();
         if (isActivityFinished) return;
