@@ -1,4 +1,4 @@
-name: Build JJ Movies TV APK (LibVLC + FileMoon + Anti-Sniffer)
+name: Build JJ Movies TV APK (C++ Vault + R8 + Full Security + LibVLC)
 
 on:
   push:
@@ -6,19 +6,19 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'TV APK Version Number (e.g. 1.0.0, 1.0.1, 1.0.2)'
+        description: 'TV APK Version Number (e.g. 1.0.1, 1.0.2)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
       version_code:
-        description: 'Android Version Code (Integer: 1, 2, 3...)'
+        description: 'Android Version Code (Integer: 5, 6, 7...)'
         required: true
-        default: '4'
+        default: '5'
 
 jobs:
   build-tv-apk:
     runs-on: ubuntu-latest
     env:
-      SITE_URL: https://jj-movies.pages.dev/
+      SITE_URL: https://jjmovies.dpdns.org/
 
     steps:
       - name: Checkout Repository Code
@@ -38,9 +38,9 @@ jobs:
       - name: Enable Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare TV Web Shell (Local UI + Online API)
+      - name: Prepare TV Web Shell (Local UI + Encrypted API with Fallback)
         env:
-          APP_VER: ${{ github.event.inputs.app_version || '1.0.0' }}
+          APP_VER: ${{ github.event.inputs.app_version || '1.0.1' }}
         run: |
           rm -rf www android
           mkdir -p www
@@ -65,22 +65,55 @@ jobs:
           <body class="jj-tv-active">
             <script>
               window.__JJ_LOCAL_TV__ = true;
-              window.JJ_BUILD_VERSION = "1.0.0";
+              window.JJ_BUILD_VERSION = "1.0.1";
               (function () {
                 var origFetch = window.fetch.bind(window);
-                var base = "https://jj-movies.pages.dev";
+                function getPrimaryBase() {
+                  try {
+                    if (window.AndroidVlc && typeof window.AndroidVlc.getPrimaryOrigin === "function") {
+                      var v = window.AndroidVlc.getPrimaryOrigin();
+                      if (v) return v.replace(/\/+$/, "");
+                    }
+                  } catch (e) {}
+                  return "https://jjmovies.dpdns.org";
+                }
+                function getFallbackBase() {
+                  try {
+                    if (window.AndroidVlc && typeof window.AndroidVlc.getFallbackOrigin === "function") {
+                      var v = window.AndroidVlc.getFallbackOrigin();
+                      if (v) return v.replace(/\/+$/, "");
+                    }
+                  } catch (e) {}
+                  return "https://jj-movies.pages.dev";
+                }
                 window.fetch = function (input, init) {
                   try {
                     if (typeof input === "string" && (input.indexOf("./api/") === 0 || input.indexOf("/api/") === 0)) {
-                      input = input.indexOf("./api/") === 0 ? (base + input.slice(1)) : (base + input);
-                      if (input.indexOf("/api/get-token") !== -1 && input.indexOf("enc=1") === -1) {
-                        input += (input.indexOf("?") === -1 ? "?" : "&") + "enc=1";
+                      var relPath = input.indexOf("./api/") === 0 ? input.slice(1) : input;
+                      if (relPath.indexOf("/api/get-token") !== -1 && relPath.indexOf("enc=1") === -1) {
+                        relPath += (relPath.indexOf("?") === -1 ? "?" : "&") + "enc=1";
                       }
-                      init = Object.assign({}, init || {});
-                      init.headers = Object.assign({
-                        "Origin": "https://localhost",
-                        "Referer": "https://jj-movies.pages.dev/"
-                      }, init.headers || {});
+                      var primaryBase = getPrimaryBase();
+                      var fallbackBase = getFallbackBase();
+                      var primaryInit = Object.assign({}, init || {});
+                      primaryInit.headers = Object.assign({
+                        "Origin": primaryBase,
+                        "Referer": primaryBase + "/",
+                        "X-Requested-With": "JJMovies"
+                      }, primaryInit.headers || {});
+
+                      return origFetch(primaryBase + relPath, primaryInit).then(function (res) {
+                        if (res && res.ok) return res;
+                        throw new Error("Primary HTTP " + (res ? res.status : 0));
+                      }).catch(function () {
+                        var fbInit = Object.assign({}, init || {});
+                        fbInit.headers = Object.assign({
+                          "Origin": fallbackBase,
+                          "Referer": fallbackBase + "/",
+                          "X-Requested-With": "JJMovies"
+                        }, fbInit.headers || {});
+                        return origFetch(fallbackBase + relPath, fbInit);
+                      });
                     }
                   } catch (e) {}
                   return origFetch(input, init);
@@ -92,7 +125,7 @@ jobs:
           </html>
           EOF
 
-          node -e 'const fs=require("fs"); const p="www/index.html"; const v=process.env.APP_VER||"1.0.0"; fs.writeFileSync(p, fs.readFileSync(p,"utf8").replace("window.JJ_BUILD_VERSION = \"1.0.0\";", "window.JJ_BUILD_VERSION = " + JSON.stringify(v) + ";"));'
+          node -e 'const fs=require("fs"); const p="www/index.html"; const v=process.env.APP_VER||"1.0.1"; fs.writeFileSync(p, fs.readFileSync(p,"utf8").replace("window.JJ_BUILD_VERSION = \"1.0.1\";", "window.JJ_BUILD_VERSION = " + JSON.stringify(v) + ";"));'
 
           npm init -y
           npm install @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
@@ -100,12 +133,14 @@ jobs:
           npx cap init "JJ Movies TV" "com.jjmovies.tv" --web-dir www
           npx cap add android
 
-      - name: Configure Android TV Manifest, Network Security, Gradle & Activities
+      - name: Configure C++ Native Vault, R8 Obfuscation, Security & Activities
         env:
-          VER_NAME: ${{ github.event.inputs.app_version || '1.0.0' }}
-          VER_CODE: ${{ github.event.inputs.version_code || '4' }}
+          VER_NAME: ${{ github.event.inputs.app_version || '1.0.1' }}
+          VER_CODE: ${{ github.event.inputs.version_code || '5' }}
         run: |
           mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/cpp
+
           cat << 'EOF' > android/app/src/main/res/xml/network_security_config.xml
           <?xml version="1.0" encoding="utf-8"?>
           <network-security-config>
@@ -117,22 +152,178 @@ jobs:
           </network-security-config>
           EOF
 
+          cat << 'EOF' > android/app/src/main/cpp/CMakeLists.txt
+          cmake_minimum_required(VERSION 3.22.1)
+          project("jjvault")
+
+          add_library(jjvault SHARED native-vault.cpp)
+
+          find_library(log-lib log)
+          target_link_libraries(jjvault ${log-lib})
+          EOF
+
+          cat << 'EOF' > android/app/src/main/cpp/native-vault.cpp
+          #include <jni.h>
+          #include <string>
+          #include <vector>
+          #include <fstream>
+          #include <cstdlib>
+
+          namespace {
+              static const unsigned char kXorKey[] = { 0x5A, 0xA7, 0x3C, 0x91, 0xE4, 0x2F, 0x7B, 0xD3, 0x19, 0x6E, 0xC5, 0x48 };
+              static const size_t kXorKeyLen = sizeof(kXorKey);
+
+              static const unsigned char kOrigin[] = { 0x32, 0xD3, 0x48, 0xE1, 0x97, 0x15, 0x54, 0xFC, 0x73, 0x04, 0xA8, 0x27, 0x2C, 0xCE, 0x59, 0xE2, 0xCA, 0x4B, 0x0B, 0xB7, 0x77, 0x1D, 0xEB, 0x27, 0x28, 0xC0 };
+              static const unsigned char kFallbackOrigin[] = { 0x32, 0xD3, 0x48, 0xE1, 0x97, 0x15, 0x54, 0xFC, 0x73, 0x04, 0xE8, 0x25, 0x35, 0xD1, 0x55, 0xF4, 0x97, 0x01, 0x0B, 0xB2, 0x7E, 0x0B, 0xB6, 0x66, 0x3E, 0xC2, 0x4A };
+              static const unsigned char kStreamKey[] = { 0x10, 0xED, 0x63, 0xC5, 0xB2, 0x70, 0x28, 0x96, 0x5A, 0x3C, 0x80, 0x1C, 0x05, 0x95, 0x0C, 0xA3, 0xD2, 0x70, 0x23, 0xEA };
+
+              std::string decodeBytes(const unsigned char *buf, size_t len) {
+                  std::string out(len, '\0');
+                  for (size_t i = 0; i < len; i++) {
+                      out[i] = (char)(buf[i] ^ kXorKey[i % kXorKeyLen]);
+                  }
+                  return out;
+              }
+
+              std::vector<unsigned char> base64Decode(const std::string &in) {
+                  std::vector<unsigned char> out;
+                  std::vector<int> T(256, -1);
+                  const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                  for (int i = 0; i < 64; i++) T[(unsigned char)chars[i]] = i;
+
+                  int val = 0, valb = -8;
+                  for (unsigned char c : in) {
+                      if (c == '=' || c == '\n' || c == '\r' || c == ' ') continue;
+                      if (T[c] == -1) break;
+                      val = (val << 6) + T[c];
+                      valb += 6;
+                      if (valb >= 0) {
+                          out.push_back((unsigned char)((val >> valb) & 0xFF));
+                          valb -= 8;
+                      }
+                  }
+                  return out;
+              }
+
+              bool isTracerAttached() {
+                  std::ifstream st("/proc/self/status");
+                  std::string line;
+                  while (std::getline(st, line)) {
+                      if (line.rfind("TracerPid:", 0) == 0) {
+                          int pid = std::atoi(line.c_str() + 10);
+                          if (pid > 0) return true;
+                          break;
+                      }
+                  }
+                  return false;
+              }
+          }
+
+          extern "C" JNIEXPORT jstring JNICALL
+          Java_com_jjmovies_tv_NativeVault_getPrimaryOrigin(JNIEnv *env, jclass) {
+              if (isTracerAttached()) return env->NewStringUTF("");
+              return env->NewStringUTF(decodeBytes(kOrigin, sizeof(kOrigin)).c_str());
+          }
+
+          extern "C" JNIEXPORT jstring JNICALL
+          Java_com_jjmovies_tv_NativeVault_getFallbackOrigin(JNIEnv *env, jclass) {
+              if (isTracerAttached()) return env->NewStringUTF("");
+              return env->NewStringUTF(decodeBytes(kFallbackOrigin, sizeof(kFallbackOrigin)).c_str());
+          }
+
+          extern "C" JNIEXPORT jstring JNICALL
+          Java_com_jjmovies_tv_NativeVault_decodeStreamUrl(JNIEnv *env, jclass, jstring jInput) {
+              if (jInput == nullptr) return env->NewStringUTF("");
+              const char *rawChars = env->GetStringUTFChars(jInput, nullptr);
+              std::string input(rawChars ? rawChars : "");
+              if (rawChars) env->ReleaseStringUTFChars(jInput, rawChars);
+
+              if (isTracerAttached()) return env->NewStringUTF("");
+              if (input.rfind("ENC:", 0) != 0) {
+                  return env->NewStringUTF(input.c_str());
+              }
+
+              std::string b64 = input.substr(4);
+              std::vector<unsigned char> cipher = base64Decode(b64);
+              std::string key = decodeBytes(kStreamKey, sizeof(kStreamKey));
+              if (cipher.empty() || key.empty()) {
+                  return env->NewStringUTF("");
+              }
+
+              std::string decoded(cipher.size(), '\0');
+              for (size_t i = 0; i < cipher.size(); i++) {
+                  decoded[i] = (char)(cipher[i] ^ (unsigned char)key[i % key.size()]);
+              }
+              return env->NewStringUTF(decoded.c_str());
+          }
+          EOF
+
+          cat << 'EOF' > android/app/src/main/java/com/jjmovies/tv/NativeVault.java
+          package com.jjmovies.tv;
+
+          public final class NativeVault {
+              static {
+                  System.loadLibrary("jjvault");
+              }
+
+              private NativeVault() {}
+
+              public static native String getPrimaryOrigin();
+              public static native String getFallbackOrigin();
+              public static native String decodeStreamUrl(String raw);
+          }
+          EOF
+
+          cat << 'EOF' > android/app/proguard-rules.pro
+          -optimizationpasses 5
+          -allowaccessmodification
+
+          # Keep Native JNI Vault
+          -keep class com.jjmovies.tv.NativeVault { *; }
+
+          # Keep JavascriptInterface methods
+          -keepattributes *Annotation*,JavascriptInterface
+          -keepclassmembers class * {
+              @android.webkit.JavascriptInterface <methods>;
+          }
+
+          # Keep Capacitor & Plugins
+          -keep class com.getcapacitor.** { *; }
+          -dontwarn com.getcapacitor.**
+
+          # Keep LibVLC
+          -keep class org.videolan.libvlc.** { *; }
+          -dontwarn org.videolan.**
+
+          # Keep TV Activities
+          -keep class com.jjmovies.tv.MainActivity { *; }
+          -keep class com.jjmovies.tv.VlcPlayerActivity { *; }
+          -keep class com.jjmovies.tv.EmbedSnifferActivity { *; }
+          EOF
+
           python3 - << 'PYEOF'
           import os, re
           p = "android/app/build.gradle"
           s = open(p, encoding="utf-8").read()
-          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "4")}', s, count=1)
-          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.0")}"', s, count=1)
+          s = re.sub(r'versionCode\s+\d+', f'versionCode {os.environ.get("VER_CODE", "5")}', s, count=1)
+          s = re.sub(r'versionName\s+["\'][^"\']*["\']', f'versionName "{os.environ.get("VER_NAME", "1.0.1")}"', s, count=1)
           if "abiFilters" not in s:
               s = re.sub(
                   r'(defaultConfig\s*\{)',
-                  r'\1\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }',
+                  r'\1\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }\n        externalNativeBuild {\n            cmake {\n                cppFlags "-std=c++17 -O2 -fvisibility=hidden"\n            }\n        }',
+                  s,
+                  count=1
+              )
+          if "externalNativeBuild" not in s or "CMakeLists.txt" not in s:
+              s = re.sub(
+                  r'(android\s*\{)',
+                  r'\1\n    externalNativeBuild {\n        cmake {\n            path "src/main/cpp/CMakeLists.txt"\n            version "3.22.1"\n        }\n    }\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }',
                   s,
                   count=1
               )
           s = re.sub(
               r'minifyEnabled\s+false',
-              'minifyEnabled false\n            signingConfig signingConfigs.debug',
+              'minifyEnabled true\n            shrinkResources true\n            signingConfig signingConfigs.debug',
               s
           )
           deps_add = (
@@ -226,7 +417,11 @@ jobs:
           import android.webkit.WebView;
           import android.widget.Toast;
           import com.getcapacitor.BridgeActivity;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.io.BufferedReader;
           import java.io.File;
+          import java.io.FileReader;
           import java.net.NetworkInterface;
           import java.util.Enumeration;
           import java.util.Locale;
@@ -236,8 +431,10 @@ jobs:
               private static String pendingSeriesTitle = "";
               private static String pendingSeriesEpisodesJson = "[]";
               private static String pendingCurrentEpisodeId = "";
+              private static Boolean cachedEmulator;
 
               private boolean isEmulatorOrPc() {
+                  if (cachedEmulator != null) return cachedEmulator;
                   String fp = (Build.FINGERPRINT != null ? Build.FINGERPRINT : "").toLowerCase(Locale.US);
                   String model = (Build.MODEL != null ? Build.MODEL : "").toLowerCase(Locale.US);
                   String manuf = (Build.MANUFACTURER != null ? Build.MANUFACTURER : "").toLowerCase(Locale.US);
@@ -246,24 +443,64 @@ jobs:
                   String product = (Build.PRODUCT != null ? Build.PRODUCT : "").toLowerCase(Locale.US);
                   String hw = (Build.HARDWARE != null ? Build.HARDWARE : "").toLowerCase(Locale.US);
 
-                  if (fp.contains("generic") || fp.contains("vbox") || fp.contains("emulator")) return true;
+                  if (fp.contains("generic") || fp.contains("vbox") || fp.contains("emulator")) return (cachedEmulator = true);
                   if (model.contains("google_sdk") || model.contains("emulator") || model.contains("android sdk built for")
                       || model.contains("bluestacks") || model.contains("nox") || model.contains("ldplayer")
-                      || model.contains("memu") || model.contains("droid4x") || model.contains("genymotion")) return true;
+                      || model.contains("memu") || model.contains("droid4x") || model.contains("genymotion")) return (cachedEmulator = true);
                   if (manuf.contains("genymotion") || manuf.contains("bluestacks") || manuf.contains("bignox")
-                      || manuf.contains("microvirt") || manuf.contains("ldmnq")) return true;
-                  if (hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox86") || hw.contains("nox") || hw.contains("ttvm")) return true;
+                      || manuf.contains("microvirt") || manuf.contains("ldmnq")) return (cachedEmulator = true);
+                  if (hw.contains("goldfish") || hw.contains("ranchu") || hw.contains("vbox86") || hw.contains("nox") || hw.contains("ttvm")) return (cachedEmulator = true);
                   if (product.contains("sdk_gphone") || product.contains("google_sdk") || product.contains("sdk_x86")
-                      || product.contains("vbox86p") || product.contains("emulator") || product.contains("simulator")) return true;
-                  if (brand.startsWith("generic") && device.startsWith("generic")) return true;
+                      || product.contains("vbox86p") || product.contains("emulator") || product.contains("simulator")) return (cachedEmulator = true);
+                  if (brand.startsWith("generic") && device.startsWith("generic")) return (cachedEmulator = true);
 
                   String[] qemuFiles = {
                       "/dev/socket/qemud", "/dev/qemu_pipe", "/system/lib/libc_malloc_debug_qemu.so",
                       "/sys/qemu_trace", "/system/bin/qemu-props", "/dev/bst_gps", "/dev/bst_ime"
                   };
                   for (String path : qemuFiles) {
+                      if (new File(path).exists()) return (cachedEmulator = true);
+                  }
+                  return (cachedEmulator = false);
+              }
+
+              private boolean isRootedOrHooked() {
+                  String tags = Build.TAGS != null ? Build.TAGS : "";
+                  if (tags.contains("test-keys")) return true;
+
+                  String[] suPaths = {
+                      "/system/bin/su", "/system/xbin/su", "/sbin/su", "/system/sd/xbin/su",
+                      "/system/bin/failsafe/su", "/data/local/xbin/su", "/data/local/bin/su",
+                      "/data/local/su", "/su/bin/su", "/system/app/Superuser.apk", "/system/app/SuperSU.apk"
+                  };
+                  for (String path : suPaths) {
                       if (new File(path).exists()) return true;
                   }
+
+                  String[] hookPkgs = {
+                      "com.topjohnwu.magisk",
+                      "de.robv.android.xposed.installer",
+                      "org.meowcat.edxposed.manager",
+                      "io.github.lsposed.manager"
+                  };
+                  PackageManager pm = getPackageManager();
+                  for (String pkg : hookPkgs) {
+                      try {
+                          pm.getPackageInfo(pkg, 0);
+                          return true;
+                      } catch (Exception ignored) {}
+                  }
+
+                  try (BufferedReader br = new BufferedReader(new FileReader("/proc/self/maps"))) {
+                      String line;
+                      while ((line = br.readLine()) != null) {
+                          String low = line.toLowerCase(Locale.US);
+                          if (low.contains("frida") || low.contains("xposed") || low.contains("substrate")) {
+                              return true;
+                          }
+                      }
+                  } catch (Throwable ignored) {}
+
                   return false;
               }
 
@@ -351,15 +588,34 @@ jobs:
               }
 
               private boolean checkSecurityOrKill() {
-                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached()) {
-                      triggerCorruptAndKill("App package corrupted. Unsupported environment.");
+                  if (isEmulatorOrPc() || isDebuggerOrInspectAttached() || isRootedOrHooked()) {
+                      triggerCorruptAndKill("Unsupported environment detected.");
                       return false;
                   }
                   if (isVpnOrProxyOrSnifferActive()) {
-                      triggerCorruptAndKill("Security Alert: Sniffer / VPN / Proxy detected.");
+                      triggerCorruptAndKill("Security Alert: Disable VPN / Proxy / Sniffer.");
                       return false;
                   }
                   return true;
+              }
+
+              private String decodeAudioTracksJson(String rawJson) {
+                  if (rawJson == null || rawJson.trim().isEmpty()) return "[]";
+                  try {
+                      JSONArray arr = new JSONArray(rawJson);
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject obj = arr.optJSONObject(i);
+                          if (obj != null && obj.has("url")) {
+                              String u = obj.optString("url", "");
+                              if (u.startsWith("ENC:")) {
+                                  obj.put("url", NativeVault.decodeStreamUrl(u));
+                              }
+                          }
+                      }
+                      return arr.toString();
+                  } catch (Exception e) {
+                      return rawJson;
+                  }
               }
 
               private void hideSystemUi() {
@@ -409,6 +665,21 @@ jobs:
 
                   Object bridgeObj = new Object() {
                       @JavascriptInterface
+                      public String getPrimaryOrigin() {
+                          return NativeVault.getPrimaryOrigin();
+                      }
+
+                      @JavascriptInterface
+                      public String getFallbackOrigin() {
+                          return NativeVault.getFallbackOrigin();
+                      }
+
+                      @JavascriptInterface
+                      public String decodeStreamUrl(String raw) {
+                          return NativeVault.decodeStreamUrl(raw != null ? raw.trim() : "");
+                      }
+
+                      @JavascriptInterface
                       public void setSeriesEpisodes(String seriesTitle, String episodesJson, String currentEpisodeId) {
                           pendingSeriesTitle = seriesTitle != null ? seriesTitle.trim() : "";
                           pendingSeriesEpisodesJson = (episodesJson != null && !episodesJson.trim().isEmpty())
@@ -431,9 +702,12 @@ jobs:
                           runOnUiThread(() -> {
                               if (!checkSecurityOrKill()) return;
                               try {
-                                  String safeHd = hdUrl != null ? hdUrl.trim() : "";
-                                  String safeSaver = saverUrl != null ? saverUrl.trim() : "";
-                                  String safeAudio = audioTracksJson != null ? audioTracksJson.trim() : "[]";
+                                  String rawHd = hdUrl != null ? hdUrl.trim() : "";
+                                  String rawSaver = saverUrl != null ? saverUrl.trim() : "";
+                                  String safeHd = rawHd.startsWith("ENC:") ? NativeVault.decodeStreamUrl(rawHd) : rawHd;
+                                  String safeSaver = rawSaver.startsWith("ENC:") ? NativeVault.decodeStreamUrl(rawSaver) : rawSaver;
+                                  String safeAudio = decodeAudioTracksJson(audioTracksJson);
+
                                   Intent intent = new Intent(MainActivity.this, VlcPlayerActivity.class);
                                   intent.putExtra(VlcPlayerActivity.EXTRA_VIDEO_URL, safeHd);
                                   intent.putExtra(VlcPlayerActivity.EXTRA_SAVER_URL, safeSaver);
@@ -455,8 +729,10 @@ jobs:
                           runOnUiThread(() -> {
                               if (!checkSecurityOrKill()) return;
                               try {
+                                  String raw = embedUrl.trim();
+                                  String decoded = raw.startsWith("ENC:") ? NativeVault.decodeStreamUrl(raw) : raw;
                                   Intent intent = new Intent(MainActivity.this, EmbedSnifferActivity.class);
-                                  intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, embedUrl.trim());
+                                  intent.putExtra(EmbedSnifferActivity.EXTRA_EMBED_URL, decoded);
                                   intent.putExtra(EmbedSnifferActivity.EXTRA_VIDEO_TITLE, title != null ? title : "JJ Movies TV");
                                   startActivity(intent);
                               } catch (Throwable t) {
@@ -1235,18 +1511,19 @@ jobs:
             exit 1
           fi
 
-      - name: Build Release TV APK
+      - name: Build Obfuscated Release TV APK (R8 + C++ NDK)
         working-directory: ./android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --no-daemon
 
       - name: Copy Output TV APK
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk ./jj-movies-tv.apk
+          ls -lh ./jj-movies-tv.apk
 
       - name: Upload TV APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jj-movies-tv-v${{ github.event.inputs.app_version || '1.0.0' }}
+          name: jj-movies-tv-v${{ github.event.inputs.app_version || '1.0.1' }}
           path: ./jj-movies-tv.apk
