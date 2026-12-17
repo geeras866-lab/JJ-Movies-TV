@@ -209,8 +209,9 @@ public class VlcPlayerActivity extends AppCompatActivity {
         @Override
         public void run() {
             if (mediaPlayer != null && !isActivityFinished && dpadSeekTargetMs >= 0L) {
-                safeSeekTo(dpadSeekTargetMs);
+                long target = dpadSeekTargetMs;
                 dpadSeekTargetMs = -1L;
+                safeSeekTo(target);
             }
         }
     };
@@ -262,6 +263,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
                     long current = mediaPlayer.getTime();
                     if (total > 0) {
                         seekBar.setMax((int) total);
+                        seekBar.setKeyProgressIncrement(10000);
                         seekBar.setProgress((int) Math.max(0, current));
                         tvCurrentTime.setText(formatTime(current));
                         tvTotalTime.setText(formatTime(total));
@@ -627,29 +629,35 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- Safe Seek ----------
+    // ---------- Safe Seek (Fixed for Android TV Paused + D-Pad SeekBar) ----------
     private void safeSeekTo(long targetMs) {
         if (mediaPlayer == null) return;
         long total = mediaPlayer.getLength();
         long clamped = Math.max(0L, targetMs);
         if (total > 0L) clamped = Math.min(total, clamped);
 
+        boolean wasPlaying = mediaPlayer.isPlaying();
         if (activeExternalAudioIndex >= 0) {
-            boolean wasPlaying = mediaPlayer.isPlaying();
             if (wasPlaying) mediaPlayer.pause();
             mediaPlayer.setTime(clamped, false);
             saveWatchPosition(clamped, total);
-            if (wasPlaying) {
-                handler.postDelayed(() -> {
-                    if (mediaPlayer != null && !isActivityFinished) {
-                        mediaPlayer.setAudioDelay(0L);
-                        mediaPlayer.play();
-                    }
-                }, 150);
-            }
+            handler.postDelayed(() -> {
+                if (mediaPlayer != null && !isActivityFinished) {
+                    mediaPlayer.setAudioDelay(0L);
+                    mediaPlayer.play();
+                    if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+                    scheduleHideControls();
+                }
+            }, 150);
         } else {
             mediaPlayer.setTime(clamped, false);
             saveWatchPosition(clamped, total);
+            if (!wasPlaying) {
+                ensureMusicAudioHealthy();
+                mediaPlayer.play();
+                if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_vlc_pause);
+            }
+            scheduleHideControls();
         }
     }
 
@@ -668,7 +676,7 @@ public class VlcPlayerActivity extends AppCompatActivity {
         }
         showGestureHud((deltaMs >= 0L ? "⏩ " : "⏪ ") + formatTime(target));
         handler.removeCallbacks(commitDpadSeekRunnable);
-        handler.postDelayed(commitDpadSeekRunnable, 280);
+        handler.postDelayed(commitDpadSeekRunnable, 320);
     }
 
     // ---------- Track Snapshot & Restore ----------
@@ -1666,16 +1674,26 @@ public class VlcPlayerActivity extends AppCompatActivity {
                         String t = formatTime(progress);
                         tvCurrentTime.setText(t);
                         showGestureHud("⏩ " + t);
+                        // On Android TV D-pad, onStartTrackingTouch/onStopTrackingTouch are NOT fired!
+                        // Debounce and commit the seek directly.
+                        if (!isUserSeeking) {
+                            dpadSeekTargetMs = progress;
+                            handler.removeCallbacks(hideControlsRunnable);
+                            handler.removeCallbacks(commitDpadSeekRunnable);
+                            handler.postDelayed(commitDpadSeekRunnable, 350);
+                        }
                     }
                 }
                 @Override
                 public void onStartTrackingTouch(SeekBar sb) {
                     isUserSeeking = true;
                     handler.removeCallbacks(hideControlsRunnable);
+                    handler.removeCallbacks(commitDpadSeekRunnable);
                 }
                 @Override
                 public void onStopTrackingTouch(SeekBar sb) {
                     isUserSeeking = false;
+                    dpadSeekTargetMs = -1L;
                     if (mediaPlayer != null) safeSeekTo(sb.getProgress());
                     scheduleHideControls();
                 }
@@ -1694,6 +1712,13 @@ public class VlcPlayerActivity extends AppCompatActivity {
 
     private void togglePlayPause() {
         if (mediaPlayer == null) return;
+        if (dpadSeekTargetMs >= 0L) {
+            handler.removeCallbacks(commitDpadSeekRunnable);
+            long target = dpadSeekTargetMs;
+            dpadSeekTargetMs = -1L;
+            safeSeekTo(target);
+            return;
+        }
         if (mediaPlayer.isPlaying()) {
             snapshotCurrentPlaybackState();
             mediaPlayer.pause();
@@ -2006,6 +2031,10 @@ public class VlcPlayerActivity extends AppCompatActivity {
                 if (controlsOverlay != null && controlsOverlay.getVisibility() != View.VISIBLE) {
                     togglePlayPause();
                     showControls();
+                    return true;
+                }
+                if (seekBar != null && seekBar.hasFocus()) {
+                    togglePlayPause();
                     return true;
                 }
             }
